@@ -10,6 +10,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Modules\Sale\Entities\Sale;
 use Modules\Sale\Entities\SalePayment;
+use App\Services\PaymentBalanceService;
+
 
 class SalePaymentsController extends Controller
 {
@@ -32,116 +34,63 @@ class SalePaymentsController extends Controller
     }
 
 
-    public function store(Request $request) {
-        abort_if(Gate::denies('access_sale_payments'), 403);
+    
+public function store(Request $request, PaymentBalanceService $service)
+{
+    abort_if(Gate::denies('access_sale_payments'), 403);
 
-        $request->validate([
-            'date' => 'required|date',
-            'reference' => 'required|string|max:255',
-            'amount' => 'required|numeric',
-            'note' => 'nullable|string|max:1000',
-            'sale_id' => 'required',
-            'payment_method' => 'required|string|max:255'
-        ]);
+    $data = $request->validate([
+        'date' => ['required', 'date'],
+        'reference' => ['required', 'string', 'max:255'],
+        'amount' => ['required', 'numeric', 'gt:0'],
+        'note' => ['nullable', 'string', 'max:1000'],
+        'sale_id' => ['required', 'exists:sales,id'],
+        'payment_method' => ['required', 'string', 'max:255'],
+    ]);
 
-        DB::transaction(function () use ($request) {
-            SalePayment::create([
-                'date' => $request->date,
-                'reference' => $request->reference,
-                'amount' => $request->amount,
-                'note' => $request->note,
-                'sale_id' => $request->sale_id,
-                'payment_method' => $request->payment_method
-            ]);
+    DB::transaction(function () use ($data, $service) {
+        $sale = Sale::lockForUpdate()->findOrFail($data['sale_id']);
+        $service->create($sale, 'salePayments', $data);
+    });
 
-            $sale = Sale::findOrFail($request->sale_id);
+    toast('Sale Payment Created!', 'success');
+    return redirect()->route('sales.index');
+}
 
-            $due_amount = $sale->due_amount - $request->amount;
+public function update(Request $request, SalePayment $salePayment, PaymentBalanceService $service)
+{
+    abort_if(Gate::denies('access_sale_payments'), 403);
 
-            if ($due_amount == $sale->total_amount) {
-                $payment_status = 'Unpaid';
-            } elseif ($due_amount > 0) {
-                $payment_status = 'Partial';
-            } else {
-                $payment_status = 'Paid';
-            }
+    $data = $request->validate([
+        'date' => ['required', 'date'],
+        'reference' => ['required', 'string', 'max:255'],
+        'amount' => ['required', 'numeric', 'gt:0'],
+        'note' => ['nullable', 'string', 'max:1000'],
+        'payment_method' => ['required', 'string', 'max:255'],
+    ]);
 
-            $sale->update([
-                'paid_amount' => ($sale->paid_amount + $request->amount) * 100,
-                'due_amount' => $due_amount * 100,
-                'payment_status' => $payment_status
-            ]);
-        });
+    DB::transaction(function () use ($data, $salePayment, $service) {
+        $sale = Sale::lockForUpdate()->findOrFail($salePayment->sale_id);
+        $payment = $sale->salePayments()->findOrFail($salePayment->id);
+        $service->update($sale, 'salePayments', $payment, $data);
+    });
 
-        toast('Sale Payment Created!', 'success');
+    toast('Sale Payment Updated!', 'success');
+    return redirect()->route('sales.index');
+}
 
-        return redirect()->route('sales.index');
-    }
+public function destroy(SalePayment $salePayment, PaymentBalanceService $service)
+{
+    abort_if(Gate::denies('access_sale_payments'), 403);
 
+    DB::transaction(function () use ($salePayment, $service) {
+        $sale = Sale::lockForUpdate()->findOrFail($salePayment->sale_id);
+        $payment = $sale->salePayments()->findOrFail($salePayment->id);
+        $service->delete($sale, 'salePayments', $payment);
+    });
 
-    public function edit($sale_id, SalePayment $salePayment) {
-        abort_if(Gate::denies('access_sale_payments'), 403);
+    toast('Sale Payment Deleted!', 'success');
+    return redirect()->route('sales.index');
+}
 
-        $sale = Sale::findOrFail($sale_id);
-
-        return view('sale::payments.edit', compact('salePayment', 'sale'));
-    }
-
-
-    public function update(Request $request, SalePayment $salePayment) {
-        abort_if(Gate::denies('access_sale_payments'), 403);
-
-        $request->validate([
-            'date' => 'required|date',
-            'reference' => 'required|string|max:255',
-            'amount' => 'required|numeric',
-            'note' => 'nullable|string|max:1000',
-            'sale_id' => 'required',
-            'payment_method' => 'required|string|max:255'
-        ]);
-
-        DB::transaction(function () use ($request, $salePayment) {
-            $sale = $salePayment->sale;
-
-            $due_amount = ($sale->due_amount + $salePayment->amount) - $request->amount;
-
-            if ($due_amount == $sale->total_amount) {
-                $payment_status = 'Unpaid';
-            } elseif ($due_amount > 0) {
-                $payment_status = 'Partial';
-            } else {
-                $payment_status = 'Paid';
-            }
-
-            $sale->update([
-                'paid_amount' => (($sale->paid_amount - $salePayment->amount) + $request->amount) * 100,
-                'due_amount' => $due_amount * 100,
-                'payment_status' => $payment_status
-            ]);
-
-            $salePayment->update([
-                'date' => $request->date,
-                'reference' => $request->reference,
-                'amount' => $request->amount,
-                'note' => $request->note,
-                'sale_id' => $request->sale_id,
-                'payment_method' => $request->payment_method
-            ]);
-        });
-
-        toast('Sale Payment Updated!', 'info');
-
-        return redirect()->route('sales.index');
-    }
-
-
-    public function destroy(SalePayment $salePayment) {
-        abort_if(Gate::denies('access_sale_payments'), 403);
-
-        $salePayment->delete();
-
-        toast('Sale Payment Deleted!', 'warning');
-
-        return redirect()->route('sales.index');
-    }
 }

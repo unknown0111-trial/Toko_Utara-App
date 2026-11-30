@@ -158,96 +158,110 @@ class SaleController extends Controller
     }
 
 
-    public function update(UpdateSaleRequest $request, Sale $sale) {
-          if (in_array($sale->status, ['Shipped', 'Completed'], true)) {
-    throw ValidationException::withMessages([
-        'sale' => 'Penjualan yang sudah memengaruhi stok tidak dapat diedit. Buat transaksi koreksi jika diperlukan.',
-    ]);
-}  
     
-    DB::transaction(function () use ($request, $sale) {
+public function update(UpdateSaleRequest $request, Sale $sale)
+{
+    abort_if(Gate::denies('edit_sales'), 403);
 
-            $due_amount = $request->total_amount - $request->paid_amount;
-
-            if (in_array($sale->status, ['Shipped', 'Completed'], true)) {
-                return back()->withErrors([
-                    'transaction' => 'Penjualan yang sudah memengaruhi stok tidak dapat diedit langsung.',
-            ]);
-
-            }
-
-            if ($due_amount == $request->total_amount) {
-                $payment_status = 'Unpaid';
-            } elseif ($due_amount > 0) {
-                $payment_status = 'Partial';
-            } else {
-                $payment_status = 'Paid';
-            }
-
-            foreach ($sale->saleDetails as $sale_detail) {
-                if ($sale->status == 'Shipped' || $sale->status == 'Completed') {
-                    $product = Product::findOrFail($sale_detail->product_id);
-                    $product->update([
-                        'product_quantity' => $product->product_quantity + $sale_detail->quantity
-                    ]);
-                }
-                $sale_detail->delete();
-            }
-
-            $sale->update([
-                'date' => $request->date,
-                'reference' => $request->reference,
-                'customer_id' => $request->customer_id,
-                'customer_name' => Customer::findOrFail($request->customer_id)->customer_name,
-                'tax_percentage' => $request->tax_percentage,
-                'discount_percentage' => $request->discount_percentage,
-                'shipping_amount' => $request->shipping_amount * 100,
-                'paid_amount' => $request->paid_amount * 100,
-                'total_amount' => $request->total_amount * 100,
-                'due_amount' => $due_amount * 100,
-                'status' => $request->status,
-                'payment_status' => $payment_status,
-                'payment_method' => $request->payment_method,
-                'note' => $request->note,
-                'tax_amount' => Cart::instance('sale')->tax() * 100,
-                'discount_amount' => Cart::instance('sale')->discount() * 100,
-            ]);
-
-            foreach (Cart::instance('sale')->content() as $cart_item) {
-                SaleDetails::create([
-                    'sale_id' => $sale->id,
-                    'product_id' => $cart_item->id,
-                    'product_name' => $cart_item->name,
-                    'product_code' => $cart_item->options->code,
-                    'quantity' => $cart_item->qty,
-                    'price' => $cart_item->price * 100,
-                    'unit_price' => $cart_item->options->unit_price * 100,
-                    'sub_total' => $cart_item->options->sub_total * 100,
-                    'product_discount_amount' => $cart_item->options->product_discount * 100,
-                    'product_discount_type' => $cart_item->options->product_discount_type,
-                    'product_tax_amount' => $cart_item->options->product_tax * 100,
-                ]);
-
-                if (in_array($request->status, ['Shipped', 'Completed'], true)) {
-    app(StockMovementService::class)->record(
-        productId: (int) $cart_item->id,
-        quantity: (int) $cart_item->qty,
-        direction: 'OUT',
-        movementType: 'sale',
-        referenceType: Sale::class,
-        referenceId: $sale->id,
-        note: 'Penjualan ' . $sale->reference
-    );
-}
-            }
-
-            Cart::instance('sale')->destroy();
-        });
-
-        toast('Sale Updated!', 'info');
-
-        return redirect()->route('sales.index');
+    if (in_array($sale->status, ['Shipped', 'Completed'], true)) {
+        throw ValidationException::withMessages([
+            'sale' => 'Penjualan yang sudah memengaruhi stok tidak dapat diedit.',
+        ]);
     }
+
+    $cart = Cart::instance('sale');
+    $cartItems = $cart->content();
+
+    if ($cartItems->isEmpty()) {
+        throw ValidationException::withMessages([
+            'cart' => 'Keranjang penjualan tidak boleh kosong.',
+        ]);
+    }
+
+    if ($sale->salePayments()->exists()) {
+        throw ValidationException::withMessages([
+            'sale' => 'Penjualan yang sudah memiliki pembayaran tidak dapat diedit. Jaga riwayat pembayaran tetap utuh.',
+        ]);
+    }
+
+    DB::transaction(function () use ($request, $sale, $cartItems) {
+        $dueAmount = (float) $request->total_amount - (float) $request->paid_amount;
+
+        if ($dueAmount < 0) {
+            throw ValidationException::withMessages([
+                'paid_amount' => 'Pembayaran tidak boleh melebihi total penjualan.',
+            ]);
+        }
+
+        $paymentStatus = $dueAmount <= 0
+            ? 'Paid'
+            : ((float) $request->paid_amount > 0 ? 'Partial' : 'Unpaid');
+
+        $sale->saleDetails()->delete();
+
+        $sale->update([
+            'date' => $request->date,
+            'customer_id' => $request->customer_id,
+            'customer_name' => Customer::findOrFail($request->customer_id)->customer_name,
+            'tax_percentage' => $request->tax_percentage,
+            'discount_percentage' => $request->discount_percentage,
+            'shipping_amount' => round($request->shipping_amount * 100),
+            'paid_amount' => round($request->paid_amount * 100),
+            'total_amount' => round($request->total_amount * 100),
+            'due_amount' => round($dueAmount * 100),
+            'status' => $request->status,
+            'payment_status' => $paymentStatus,
+            'payment_method' => $request->payment_method,
+            'note' => $request->note,
+            'tax_amount' => Cart::instance('sale')->tax() * 100,
+            'discount_amount' => Cart::instance('sale')->discount() * 100,
+        ]);
+
+        foreach ($cartItems as $item) {
+            $product = Product::findOrFail($item->id);
+            $quantity = filter_var($item->qty, FILTER_VALIDATE_INT);
+
+            if (!$quantity || $quantity < 1) {
+                throw ValidationException::withMessages([
+                    'cart' => 'Jumlah produk penjualan tidak valid.',
+                ]);
+            }
+
+            SaleDetails::create([
+                'sale_id' => $sale->id,
+                'product_id' => $product->id,
+                'product_name' => $product->product_name,
+                'product_code' => $product->product_code,
+                'quantity' => $quantity,
+                'price' => $item->price * 100,
+                'unit_price' => $item->options->unit_price * 100,
+                'sub_total' => $item->options->sub_total * 100,
+                'product_discount_amount' => $item->options->product_discount * 100,
+                'product_discount_type' => $item->options->product_discount_type,
+                'product_tax_amount' => $item->options->product_tax * 100,
+            ]);
+
+            if (in_array($request->status, ['Shipped', 'Completed'], true)) {
+                app(StockMovementService::class)->record(
+                    productId: $product->id,
+                    quantity: $quantity,
+                    direction: 'OUT',
+                    movementType: 'sale',
+                    referenceType: Sale::class,
+                    referenceId: $sale->id,
+                    note: 'Penjualan ' . $sale->reference
+                );
+            }
+        }
+    });
+
+    $cart->destroy();
+
+    toast('Sale Updated!', 'success');
+
+    return redirect()->route('sales.index');
+}
+
 
 
     public function destroy(Sale $sale) {

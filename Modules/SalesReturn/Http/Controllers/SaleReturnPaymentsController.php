@@ -9,6 +9,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Modules\SalesReturn\Entities\SaleReturn;
 use Modules\SalesReturn\Entities\SaleReturnPayment;
+use App\Services\PaymentBalanceService;
+
 
 class SaleReturnPaymentsController extends Controller
 {
@@ -31,116 +33,63 @@ class SaleReturnPaymentsController extends Controller
     }
 
 
-    public function store(Request $request) {
-        abort_if(Gate::denies('access_sale_return_payments'), 403);
+    
+public function store(Request $request, PaymentBalanceService $service)
+{
+    abort_if(Gate::denies('access_sale_return_payments'), 403);
 
-        $request->validate([
-            'date' => 'required|date',
-            'reference' => 'required|string|max:255',
-            'amount' => 'required|numeric',
-            'note' => 'nullable|string|max:1000',
-            'sale_return_id' => 'required',
-            'payment_method' => 'required|string|max:255'
-        ]);
+    $data = $request->validate([
+        'date' => ['required', 'date'],
+        'reference' => ['required', 'string', 'max:255'],
+        'amount' => ['required', 'numeric', 'gt:0'],
+        'note' => ['nullable', 'string', 'max:1000'],
+        'sale_return_id' => ['required', 'exists:sale_returns,id'],
+        'payment_method' => ['required', 'string', 'max:255'],
+    ]);
 
-        DB::transaction(function () use ($request) {
-            SaleReturnPayment::create([
-                'date' => $request->date,
-                'reference' => $request->reference,
-                'amount' => $request->amount,
-                'note' => $request->note,
-                'sale_return_id' => $request->sale_return_id,
-                'payment_method' => $request->payment_method
-            ]);
+    DB::transaction(function () use ($data, $service) {
+        $transaction = SaleReturn::lockForUpdate()->findOrFail($data['sale_return_id']);
+        $service->create($transaction, 'saleReturnPayments', $data);
+    });
 
-            $sale_return = SaleReturn::findOrFail($request->sale_return_id);
+    toast('Sale Return Payment Created!', 'success');
+    return redirect()->route('sale-returns.index');
+}
 
-            $due_amount = $sale_return->due_amount - $request->amount;
+public function update(Request $request, SaleReturnPayment $saleReturnPayment, PaymentBalanceService $service)
+{
+    abort_if(Gate::denies('access_sale_return_payments'), 403);
 
-            if ($due_amount == $sale_return->total_amount) {
-                $payment_status = 'Unpaid';
-            } elseif ($due_amount > 0) {
-                $payment_status = 'Partial';
-            } else {
-                $payment_status = 'Paid';
-            }
+    $data = $request->validate([
+        'date' => ['required', 'date'],
+        'reference' => ['required', 'string', 'max:255'],
+        'amount' => ['required', 'numeric', 'gt:0'],
+        'note' => ['nullable', 'string', 'max:1000'],
+        'payment_method' => ['required', 'string', 'max:255'],
+    ]);
 
-            $sale_return->update([
-                'paid_amount' => ($sale_return->paid_amount + $request->amount) * 100,
-                'due_amount' => $due_amount * 100,
-                'payment_status' => $payment_status
-            ]);
-        });
+    DB::transaction(function () use ($data, $saleReturnPayment, $service) {
+        $transaction = SaleReturn::lockForUpdate()->findOrFail($saleReturnPayment->sale_return_id);
+        $payment = $transaction->saleReturnPayments()->findOrFail($saleReturnPayment->id);
+        $service->update($transaction, 'saleReturnPayments', $payment, $data);
+    });
 
-        toast('Sale Return Payment Created!', 'success');
+    toast('Sale Return Payment Updated!', 'success');
+    return redirect()->route('sale-returns.index');
+}
 
-        return redirect()->route('sale-returns.index');
-    }
+public function destroy(SaleReturnPayment $saleReturnPayment, PaymentBalanceService $service)
+{
+    abort_if(Gate::denies('access_sale_return_payments'), 403);
 
+    DB::transaction(function () use ($saleReturnPayment, $service) {
+        $transaction = SaleReturn::lockForUpdate()->findOrFail($saleReturnPayment->sale_return_id);
+        $payment = $transaction->saleReturnPayments()->findOrFail($saleReturnPayment->id);
+        $service->delete($transaction, 'saleReturnPayments', $payment);
+    });
 
-    public function edit($sale_return_id, SaleReturnPayment $saleReturnPayment) {
-        abort_if(Gate::denies('access_sale_return_payments'), 403);
+    toast('Sale Return Payment Deleted!', 'success');
+    return redirect()->route('sale-returns.index');
+}
 
-        $sale_return = SaleReturn::findOrFail($sale_return_id);
-
-        return view('salesreturn::payments.edit', compact('saleReturnPayment', 'sale_return'));
-    }
-
-
-    public function update(Request $request, SaleReturnPayment $saleReturnPayment) {
-        abort_if(Gate::denies('access_sale_return_payments'), 403);
-
-        $request->validate([
-            'date' => 'required|date',
-            'reference' => 'required|string|max:255',
-            'amount' => 'required|numeric',
-            'note' => 'nullable|string|max:1000',
-            'sale_return_id' => 'required',
-            'payment_method' => 'required|string|max:255'
-        ]);
-
-        DB::transaction(function () use ($request, $saleReturnPayment) {
-            $sale_return = $saleReturnPayment->saleReturn;
-
-            $due_amount = ($sale_return->due_amount + $saleReturnPayment->amount) - $request->amount;
-
-            if ($due_amount == $sale_return->total_amount) {
-                $payment_status = 'Unpaid';
-            } elseif ($due_amount > 0) {
-                $payment_status = 'Partial';
-            } else {
-                $payment_status = 'Paid';
-            }
-
-            $sale_return->update([
-                'paid_amount' => (($sale_return->paid_amount - $saleReturnPayment->amount) + $request->amount) * 100,
-                'due_amount' => $due_amount * 100,
-                'payment_status' => $payment_status
-            ]);
-
-            $saleReturnPayment->update([
-                'date' => $request->date,
-                'reference' => $request->reference,
-                'amount' => $request->amount,
-                'note' => $request->note,
-                'sale_return_id' => $request->sale_return_id,
-                'payment_method' => $request->payment_method
-            ]);
-        });
-
-        toast('Sale Return Payment Updated!', 'info');
-
-        return redirect()->route('sale-returns.index');
-    }
-
-
-    public function destroy(SaleReturnPayment $saleReturnPayment) {
-        abort_if(Gate::denies('access_sale_return_payments'), 403);
-
-        $saleReturnPayment->delete();
-
-        toast('Sale Return Payment Deleted!', 'warning');
-
-        return redirect()->route('sale-returns.index');
-    }
 }
