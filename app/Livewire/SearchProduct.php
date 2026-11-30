@@ -40,7 +40,9 @@ class SearchProduct extends Component
         $this->search_results = Collection::empty();
     }
 
-    public function selectProduct($product) {
-        $this->dispatch('productSelected', $product);
-    }
+    public function selectProduct($productId)
+{
+    $this->dispatch('productSelected', (int) $productId);
+    $this->resetQuery();
+}
 }

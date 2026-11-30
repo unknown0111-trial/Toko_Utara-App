@@ -11,6 +11,8 @@ use Illuminate\Support\Facades\Gate;
 use Modules\Adjustment\Entities\AdjustedProduct;
 use Modules\Adjustment\Entities\Adjustment;
 use Modules\Product\Entities\Product;
+use App\Services\StockMovementService;
+use Illuminate\Validation\ValidationException;
 
 class AdjustmentController extends Controller
 {
@@ -29,50 +31,66 @@ class AdjustmentController extends Controller
     }
 
 
-    public function store(Request $request) {
-        abort_if(Gate::denies('create_adjustments'), 403);
+    public function store(Request $request)
+{
+    abort_if(Gate::denies('create_adjustments'), 403);
 
-        $request->validate([
-            'reference'   => 'required|string|max:255',
-            'date'        => 'required|date',
-            'note'        => 'nullable|string|max:1000',
-            'product_ids' => 'required',
-            'quantities'  => 'required',
-            'types'       => 'required'
+    $validated = $request->validate([
+        'reference' => 'required|string|max:255',
+        'date' => 'required|date',
+        'note' => 'nullable|string|max:1000',
+        'product_ids' => 'required|array|min:1',
+        'product_ids.*' => 'required|integer|exists:products,id',
+        'quantities' => 'required|array|min:1',
+        'quantities.*' => 'required|integer|min:1',
+        'types' => 'required|array|min:1',
+        'types.*' => 'required|in:add,sub',
+    ]);
+
+    if (
+        count($validated['product_ids']) !== count($validated['quantities']) ||
+        count($validated['product_ids']) !== count($validated['types']) ||
+        array_keys($validated['product_ids']) !== array_keys($validated['quantities']) ||
+        array_keys($validated['product_ids']) !== array_keys($validated['types'])
+    ) {
+        throw ValidationException::withMessages([
+            'product_ids' => 'Data produk, jumlah, dan tipe adjustment tidak cocok.',
+        ]);
+    }
+
+    DB::transaction(function () use ($validated) {
+        $adjustment = Adjustment::create([
+            'date' => $validated['date'],
+            'note' => $validated['note'] ?? null,
         ]);
 
-        DB::transaction(function () use ($request) {
-            $adjustment = Adjustment::create([
-                'date' => $request->date,
-                'note' => $request->note
+        foreach ($validated['product_ids'] as $key => $productId) {
+            $quantity = (int) $validated['quantities'][$key];
+            $type = $validated['types'][$key];
+
+            AdjustedProduct::create([
+                'adjustment_id' => $adjustment->id,
+                'product_id' => $productId,
+                'quantity' => $quantity,
+                'type' => $type,
             ]);
 
-            foreach ($request->product_ids as $key => $id) {
-                AdjustedProduct::create([
-                    'adjustment_id' => $adjustment->id,
-                    'product_id'    => $id,
-                    'quantity'      => $request->quantities[$key],
-                    'type'          => $request->types[$key]
-                ]);
+            app(StockMovementService::class)->record(
+                productId: (int) $productId,
+                quantity: $quantity,
+                direction: $type === 'add' ? 'IN' : 'OUT',
+                movementType: $type === 'add' ? 'adjustment_in' : 'adjustment_out',
+                referenceType: 'Adjustment',
+                referenceId: $adjustment->id,
+                note: $validated['note'] ?? 'Koreksi stok'
+            );
+        }
+    });
 
-                $product = Product::findOrFail($id);
+    toast('Adjustment Created!', 'success');
 
-                if ($request->types[$key] == 'add') {
-                    $product->update([
-                        'product_quantity' => $product->product_quantity + $request->quantities[$key]
-                    ]);
-                } elseif ($request->types[$key] == 'sub') {
-                    $product->update([
-                        'product_quantity' => $product->product_quantity - $request->quantities[$key]
-                    ]);
-                }
-            }
-        });
-
-        toast('Adjustment Created!', 'success');
-
-        return redirect()->route('adjustments.index');
-    }
+    return redirect()->route('adjustments.index');
+}
 
 
     public function show(Adjustment $adjustment) {
@@ -89,76 +107,22 @@ class AdjustmentController extends Controller
     }
 
 
-    public function update(Request $request, Adjustment $adjustment) {
-        abort_if(Gate::denies('edit_adjustments'), 403);
+    public function update(Request $request, Adjustment $adjustment)
+{
+    abort_if(Gate::denies('edit_adjustments'), 403);
 
-        $request->validate([
-            'reference'   => 'required|string|max:255',
-            'date'        => 'required|date',
-            'note'        => 'nullable|string|max:1000',
-            'product_ids' => 'required',
-            'quantities'  => 'required',
-            'types'       => 'required'
-        ]);
-
-        DB::transaction(function () use ($request, $adjustment) {
-            $adjustment->update([
-                'reference' => $request->reference,
-                'date'      => $request->date,
-                'note'      => $request->note
-            ]);
-
-            foreach ($adjustment->adjustedProducts as $adjustedProduct) {
-                $product = Product::findOrFail($adjustedProduct->product->id);
-
-                if ($adjustedProduct->type == 'add') {
-                    $product->update([
-                        'product_quantity' => $product->product_quantity - $adjustedProduct->quantity
-                    ]);
-                } elseif ($adjustedProduct->type == 'sub') {
-                    $product->update([
-                        'product_quantity' => $product->product_quantity + $adjustedProduct->quantity
-                    ]);
-                }
-
-                $adjustedProduct->delete();
-            }
-
-            foreach ($request->product_ids as $key => $id) {
-                AdjustedProduct::create([
-                    'adjustment_id' => $adjustment->id,
-                    'product_id'    => $id,
-                    'quantity'      => $request->quantities[$key],
-                    'type'          => $request->types[$key]
-                ]);
-
-                $product = Product::findOrFail($id);
-
-                if ($request->types[$key] == 'add') {
-                    $product->update([
-                        'product_quantity' => $product->product_quantity + $request->quantities[$key]
-                    ]);
-                } elseif ($request->types[$key] == 'sub') {
-                    $product->update([
-                        'product_quantity' => $product->product_quantity - $request->quantities[$key]
-                    ]);
-                }
-            }
-        });
-
-        toast('Adjustment Updated!', 'info');
-
-        return redirect()->route('adjustments.index');
-    }
+    throw ValidationException::withMessages([
+        'adjustment' => 'Adjustment yang sudah tercatat tidak dapat diedit. Buat adjustment koreksi baru.',
+    ]);
+}
 
 
-    public function destroy(Adjustment $adjustment) {
-        abort_if(Gate::denies('delete_adjustments'), 403);
+    public function destroy(Adjustment $adjustment)
+{
+    abort_if(Gate::denies('delete_adjustments'), 403);
 
-        $adjustment->delete();
-
-        toast('Adjustment Deleted!', 'warning');
-
-        return redirect()->route('adjustments.index');
-    }
+    throw ValidationException::withMessages([
+        'adjustment' => 'Adjustment yang sudah tercatat tidak dapat dihapus agar riwayat stok tetap utuh.',
+    ]);
+}
 }

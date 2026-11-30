@@ -12,6 +12,7 @@ use Modules\Product\Entities\Product;
 use Modules\Product\Http\Requests\StoreProductRequest;
 use Modules\Product\Http\Requests\UpdateProductRequest;
 use Modules\Upload\Entities\Upload;
+use App\Services\StockMovementService;
 
 class ProductController extends Controller
 {
@@ -30,19 +31,38 @@ class ProductController extends Controller
     }
 
 
-    public function store(StoreProductRequest $request) {
-        $product = Product::create($request->except('document'));
+    public function store(StoreProductRequest $request)
+{
+    $initialQuantity = (int) $request->input('product_quantity', 0);
 
-        if ($request->has('document')) {
-            foreach ($request->input('document', []) as $file) {
-                $product->addMedia(Storage::path('temp/dropzone/' . $file))->toMediaCollection('images');
-            }
-        }
+    $productData = $request->except(['document', 'product_quantity']);
+    $productData['product_quantity'] = 0;
 
-        toast('Product Created!', 'success');
+    $product = Product::create($productData);
 
-        return redirect()->route('products.index');
+    if ($initialQuantity > 0) {
+        app(StockMovementService::class)->record(
+            productId: $product->id,
+            quantity: $initialQuantity,
+            direction: 'IN',
+            movementType: 'opening_stock',
+            referenceType: 'Product',
+            referenceId: $product->id,
+            note: 'Stok awal produk'
+        );
     }
+
+    if ($request->has('document')) {
+        foreach ($request->input('document', []) as $file) {
+            $product->addMedia(Storage::path('temp/dropzone/' . $file))
+                ->toMediaCollection('images');
+        }
+    }
+
+    toast('Product Created!', 'success');
+
+    return redirect()->route('products.index');
+}
 
 
     public function show(Product $product) {
@@ -60,7 +80,7 @@ class ProductController extends Controller
 
 
     public function update(UpdateProductRequest $request, Product $product) {
-        $product->update($request->except('document'));
+        $product->update($request->except(['document', 'product_quantity']));
 
         if ($request->has('document')) {
             if (count($product->getMedia('images')) > 0) {

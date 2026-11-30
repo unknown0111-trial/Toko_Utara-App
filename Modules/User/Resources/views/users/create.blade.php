@@ -61,14 +61,14 @@
                                 </div>
                             </div>
                             <div class="form-group">
-                                <label for="role">Role <span class="text-danger">*</span></label>
-                                <select class="form-control" name="role" id="role" required>
-                                    <option value="" selected disabled>Select Role</option>
-                                    @foreach(\Spatie\Permission\Models\Role::where('name', '!=', 'Super Admin')->get() as $role)
-                                        <option value="{{ $role->name }}">{{ $role->name }}</option>
-                                    @endforeach
-                                </select>
-                            </div>
+    <label for="role">Role <span class="text-danger">*</span></label>
+    <select class="form-control" name="role" id="role" required>
+        <option value="" selected disabled>Select Role</option>
+        @foreach(['Owner', 'Employee'] as $role)
+            <option value="{{ $role }}">{{ $role }}</option>
+        @endforeach
+    </select>
+</div>
 
                             <div class="form-group">
                                 <label for="is_active">Status <span class="text-danger">*</span></label>

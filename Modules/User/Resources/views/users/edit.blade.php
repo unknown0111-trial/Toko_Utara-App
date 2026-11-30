@@ -1,11 +1,11 @@
+
 @extends('layouts.app')
 
 @section('title', 'Edit User')
 
 @section('third_party_stylesheets')
     <link href="https://unpkg.com/filepond/dist/filepond.css" rel="stylesheet"/>
-    <link href="https://unpkg.com/filepond-plugin-image-preview/dist/filepond-plugin-image-preview.css"
-          rel="stylesheet">
+    <link href="https://unpkg.com/filepond-plugin-image-preview/dist/filepond-plugin-image-preview.css" rel="stylesheet">
 @endsection
 
 @section('breadcrumb')
@@ -21,6 +21,7 @@
         <form action="{{ route('users.update', $user->id) }}" method="POST" enctype="multipart/form-data">
             @csrf
             @method('patch')
+
             <div class="row">
                 <div class="col-lg-12">
                     @include('utils.alerts')
@@ -28,6 +29,7 @@
                         <button class="btn btn-primary">Update User <i class="bi bi-check"></i></button>
                     </div>
                 </div>
+
                 <div class="col-md-8">
                     <div class="card">
                         <div class="card-body">
@@ -35,13 +37,14 @@
                                 <div class="col-lg-6">
                                     <div class="form-group">
                                         <label for="name">Name <span class="text-danger">*</span></label>
-                                        <input class="form-control" type="text" name="name" required value="{{ $user->name }}">
+                                        <input class="form-control" type="text" name="name" required value="{{ old('name', $user->name) }}">
                                     </div>
                                 </div>
+
                                 <div class="col-lg-6">
                                     <div class="form-group">
                                         <label for="email">Email <span class="text-danger">*</span></label>
-                                        <input class="form-control" type="email" name="email" required value="{{ $user->email }}">
+                                        <input class="form-control" type="email" name="email" required value="{{ old('email', $user->email) }}">
                                     </div>
                                 </div>
                             </div>
@@ -49,8 +52,11 @@
                             <div class="form-group">
                                 <label for="role">Role <span class="text-danger">*</span></label>
                                 <select class="form-control" name="role" id="role" required>
-                                    @foreach(\Spatie\Permission\Models\Role::where('name', '!=', 'Super Admin')->get() as $role)
-                                        <option {{ $user->hasRole($role->name) ? 'selected' : '' }} value="{{ $role->name }}">{{ $role->name }}</option>
+                                    <option value="" disabled>Select Role</option>
+                                    @foreach(['Owner', 'Employee'] as $role)
+                                        <option value="{{ $role }}" {{ old('role', $user->getRoleNames()->first()) === $role ? 'selected' : '' }}>
+                                            {{ $role }}
+                                        </option>
                                     @endforeach
                                 </select>
                             </div>
@@ -58,13 +64,14 @@
                             <div class="form-group">
                                 <label for="is_active">Status <span class="text-danger">*</span></label>
                                 <select class="form-control" name="is_active" id="is_active" required>
-                                    <option value="1" {{ $user->is_active == 1 ? 'selected' : ''}}>Active</option>
-                                    <option value="2" {{ $user->is_active == 2 ? 'selected' : ''}}>Deactive</option>
+                                    <option value="1" {{ (string) old('is_active', (int) $user->is_active) === '1' ? 'selected' : '' }}>Active</option>
+                                    <option value="0" {{ (string) old('is_active', (int) $user->is_active) === '0' ? 'selected' : '' }}>Deactive</option>
                                 </select>
                             </div>
                         </div>
                     </div>
                 </div>
+
                 <div class="col-lg-4">
                     <div class="card">
                         <div class="card-body">
@@ -83,10 +90,8 @@
 
 @section('third_party_scripts')
     <script src="https://unpkg.com/filepond-plugin-image-preview/dist/filepond-plugin-image-preview.js"></script>
-    <script
-        src="https://unpkg.com/filepond-plugin-file-validate-size/dist/filepond-plugin-file-validate-size.js"></script>
-    <script
-        src="https://unpkg.com/filepond-plugin-file-validate-type/dist/filepond-plugin-file-validate-type.js"></script>
+    <script src="https://unpkg.com/filepond-plugin-file-validate-size/dist/filepond-plugin-file-validate-size.js"></script>
+    <script src="https://unpkg.com/filepond-plugin-file-validate-type/dist/filepond-plugin-file-validate-type.js"></script>
     <script src="https://unpkg.com/filepond/dist/filepond.js"></script>
 @endsection
 
@@ -97,10 +102,12 @@
             FilePondPluginFileValidateSize,
             FilePondPluginFileValidateType
         );
+
         const fileElement = document.querySelector('input[id="image"]');
         const pond = FilePond.create(fileElement, {
             acceptedFileTypes: ['image/png', 'image/jpg', 'image/jpeg'],
         });
+
         FilePond.setOptions({
             server: {
                 url: "{{ route('filepond.upload') }}",
@@ -111,5 +118,3 @@
         });
     </script>
 @endpush
-
-

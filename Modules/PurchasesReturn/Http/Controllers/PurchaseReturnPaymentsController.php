@@ -9,6 +9,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Modules\PurchasesReturn\Entities\PurchaseReturn;
 use Modules\PurchasesReturn\Entities\PurchaseReturnPayment;
+use App\Services\PaymentBalanceService;
+
 
 class PurchaseReturnPaymentsController extends Controller
 {
@@ -31,116 +33,63 @@ class PurchaseReturnPaymentsController extends Controller
     }
 
 
-    public function store(Request $request) {
-        abort_if(Gate::denies('access_purchase_return_payments'), 403);
+    
+public function store(Request $request, PaymentBalanceService $service)
+{
+    abort_if(Gate::denies('access_purchase_return_payments'), 403);
 
-        $request->validate([
-            'date' => 'required|date',
-            'reference' => 'required|string|max:255',
-            'amount' => 'required|numeric',
-            'note' => 'nullable|string|max:1000',
-            'purchase_return_id' => 'required',
-            'payment_method' => 'required|string|max:255'
-        ]);
+    $data = $request->validate([
+        'date' => ['required', 'date'],
+        'reference' => ['required', 'string', 'max:255'],
+        'amount' => ['required', 'numeric', 'gt:0'],
+        'note' => ['nullable', 'string', 'max:1000'],
+        'purchase_return_id' => ['required', 'exists:purchase_returns,id'],
+        'payment_method' => ['required', 'string', 'max:255'],
+    ]);
 
-        DB::transaction(function () use ($request) {
-            PurchaseReturnPayment::create([
-                'date' => $request->date,
-                'reference' => $request->reference,
-                'amount' => $request->amount,
-                'note' => $request->note,
-                'purchase_return_id' => $request->purchase_return_id,
-                'payment_method' => $request->payment_method
-            ]);
+    DB::transaction(function () use ($data, $service) {
+        $transaction = PurchaseReturn::lockForUpdate()->findOrFail($data['purchase_return_id']);
+        $service->create($transaction, 'purchaseReturnPayments', $data);
+    });
 
-            $purchase_return = PurchaseReturn::findOrFail($request->purchase_return_id);
+    toast('Purchase Return Payment Created!', 'success');
+    return redirect()->route('purchase-returns.index');
+}
 
-            $due_amount = $purchase_return->due_amount - $request->amount;
+public function update(Request $request, PurchaseReturnPayment $purchaseReturnPayment, PaymentBalanceService $service)
+{
+    abort_if(Gate::denies('access_purchase_return_payments'), 403);
 
-            if ($due_amount == $purchase_return->total_amount) {
-                $payment_status = 'Unpaid';
-            } elseif ($due_amount > 0) {
-                $payment_status = 'Partial';
-            } else {
-                $payment_status = 'Paid';
-            }
+    $data = $request->validate([
+        'date' => ['required', 'date'],
+        'reference' => ['required', 'string', 'max:255'],
+        'amount' => ['required', 'numeric', 'gt:0'],
+        'note' => ['nullable', 'string', 'max:1000'],
+        'payment_method' => ['required', 'string', 'max:255'],
+    ]);
 
-            $purchase_return->update([
-                'paid_amount' => ($purchase_return->paid_amount + $request->amount) * 100,
-                'due_amount' => $due_amount * 100,
-                'payment_status' => $payment_status
-            ]);
-        });
+    DB::transaction(function () use ($data, $purchaseReturnPayment, $service) {
+        $transaction = PurchaseReturn::lockForUpdate()->findOrFail($purchaseReturnPayment->purchase_return_id);
+        $payment = $transaction->purchaseReturnPayments()->findOrFail($purchaseReturnPayment->id);
+        $service->update($transaction, 'purchaseReturnPayments', $payment, $data);
+    });
 
-        toast('Purchase Return Payment Created!', 'success');
+    toast('Purchase Return Payment Updated!', 'success');
+    return redirect()->route('purchase-returns.index');
+}
 
-        return redirect()->route('purchase-returns.index');
-    }
+public function destroy(PurchaseReturnPayment $purchaseReturnPayment, PaymentBalanceService $service)
+{
+    abort_if(Gate::denies('access_purchase_return_payments'), 403);
 
+    DB::transaction(function () use ($purchaseReturnPayment, $service) {
+        $transaction = PurchaseReturn::lockForUpdate()->findOrFail($purchaseReturnPayment->purchase_return_id);
+        $payment = $transaction->purchaseReturnPayments()->findOrFail($purchaseReturnPayment->id);
+        $service->delete($transaction, 'purchaseReturnPayments', $payment);
+    });
 
-    public function edit($purchase_return_id, PurchaseReturnPayment $purchaseReturnPayment) {
-        abort_if(Gate::denies('access_purchase_return_payments'), 403);
+    toast('Purchase Return Payment Deleted!', 'success');
+    return redirect()->route('purchase-returns.index');
+}
 
-        $purchase_return = PurchaseReturn::findOrFail($purchase_return_id);
-
-        return view('purchasesreturn::payments.edit', compact('purchaseReturnPayment', 'purchase_return'));
-    }
-
-
-    public function update(Request $request, PurchaseReturnPayment $purchaseReturnPayment) {
-        abort_if(Gate::denies('access_purchase_return_payments'), 403);
-
-        $request->validate([
-            'date' => 'required|date',
-            'reference' => 'required|string|max:255',
-            'amount' => 'required|numeric',
-            'note' => 'nullable|string|max:1000',
-            'purchase_return_id' => 'required',
-            'payment_method' => 'required|string|max:255'
-        ]);
-
-        DB::transaction(function () use ($request, $purchaseReturnPayment) {
-            $purchase_return = $purchaseReturnPayment->purchaseReturn;
-
-            $due_amount = ($purchase_return->due_amount + $purchaseReturnPayment->amount) - $request->amount;
-
-            if ($due_amount == $purchase_return->total_amount) {
-                $payment_status = 'Unpaid';
-            } elseif ($due_amount > 0) {
-                $payment_status = 'Partial';
-            } else {
-                $payment_status = 'Paid';
-            }
-
-            $purchase_return->update([
-                'paid_amount' => (($purchase_return->paid_amount - $purchaseReturnPayment->amount) + $request->amount) * 100,
-                'due_amount' => $due_amount * 100,
-                'payment_status' => $payment_status
-            ]);
-
-            $purchaseReturnPayment->update([
-                'date' => $request->date,
-                'reference' => $request->reference,
-                'amount' => $request->amount,
-                'note' => $request->note,
-                'purchase_return_id' => $request->purchase_return_id,
-                'payment_method' => $request->payment_method
-            ]);
-        });
-
-        toast('Purchase Return Payment Updated!', 'info');
-
-        return redirect()->route('purchase-returns.index');
-    }
-
-
-    public function destroy(PurchaseReturnPayment $purchaseReturnPayment) {
-        abort_if(Gate::denies('access_purchase_return_payments'), 403);
-
-        $purchaseReturnPayment->delete();
-
-        toast('Purchase Return Payment Deleted!', 'warning');
-
-        return redirect()->route('purchase-returns.index');
-    }
 }

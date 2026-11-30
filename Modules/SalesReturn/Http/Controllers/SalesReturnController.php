@@ -14,6 +14,9 @@ use Modules\SalesReturn\Entities\SaleReturnDetail;
 use Modules\SalesReturn\Entities\SaleReturnPayment;
 use Modules\SalesReturn\Http\Requests\StoreSaleReturnRequest;
 use Modules\SalesReturn\Http\Requests\UpdateSaleReturnRequest;
+use App\Services\StockMovementService;
+use Illuminate\Validation\ValidationException;
+
 
 class SalesReturnController extends Controller
 {
@@ -79,12 +82,17 @@ class SalesReturnController extends Controller
                     'product_tax_amount' => $cart_item->options->product_tax * 100,
                 ]);
 
-                if ($request->status == 'Completed') {
-                    $product = Product::findOrFail($cart_item->id);
-                    $product->update([
-                        'product_quantity' => $product->product_quantity + $cart_item->qty
-                    ]);
-                }
+                if ($request->status === 'Completed') {
+    app(StockMovementService::class)->record(
+        productId: (int) $cart_item->id,
+        quantity: (int) $cart_item->qty,
+        direction: 'IN',
+        movementType: 'sale_return',
+        referenceType: 'SaleReturn',
+        referenceId: $sale_return->id,
+        note: 'Retur penjualan'
+    );
+}
             }
 
             Cart::instance('sale_return')->destroy();
@@ -147,86 +155,28 @@ class SalesReturnController extends Controller
     }
 
 
-    public function update(UpdateSaleReturnRequest $request, SaleReturn $sale_return) {
-        DB::transaction(function () use ($request, $sale_return) {
-            $due_amount = $request->total_amount - $request->paid_amount;
+    public function update(UpdateSaleReturnRequest $request, SaleReturn $sale_return)
+{
+    throw ValidationException::withMessages([
+        'sale_return' => 'Retur penjualan tidak dapat diedit. Buat transaksi koreksi baru agar riwayat stok tetap utuh.',
+    ]);
+}
 
-            if ($due_amount == $request->total_amount) {
-                $payment_status = 'Unpaid';
-            } elseif ($due_amount > 0) {
-                $payment_status = 'Partial';
-            } else {
-                $payment_status = 'Paid';
-            }
 
-            foreach ($sale_return->saleReturnDetails as $sale_return_detail) {
-                if ($sale_return->status == 'Completed') {
-                    $product = Product::findOrFail($sale_return_detail->product_id);
-                    $product->update([
-                        'product_quantity' => $product->product_quantity - $sale_return_detail->quantity
-                    ]);
-                }
-                $sale_return_detail->delete();
-            }
+    public function destroy(SaleReturn $sale_return)
+{
+    abort_if(Gate::denies('delete_sale_returns'), 403);
 
-            $sale_return->update([
-                'date' => $request->date,
-                'reference' => $request->reference,
-                'customer_id' => $request->customer_id,
-                'customer_name' => Customer::findOrFail($request->customer_id)->customer_name,
-                'tax_percentage' => $request->tax_percentage,
-                'discount_percentage' => $request->discount_percentage,
-                'shipping_amount' => $request->shipping_amount * 100,
-                'paid_amount' => $request->paid_amount * 100,
-                'total_amount' => $request->total_amount * 100,
-                'due_amount' => $due_amount * 100,
-                'status' => $request->status,
-                'payment_status' => $payment_status,
-                'payment_method' => $request->payment_method,
-                'note' => $request->note,
-                'tax_amount' => Cart::instance('sale_return')->tax() * 100,
-                'discount_amount' => Cart::instance('sale_return')->discount() * 100,
-            ]);
-
-            foreach (Cart::instance('sale_return')->content() as $cart_item) {
-                SaleReturnDetail::create([
-                    'sale_return_id' => $sale_return->id,
-                    'product_id' => $cart_item->id,
-                    'product_name' => $cart_item->name,
-                    'product_code' => $cart_item->options->code,
-                    'quantity' => $cart_item->qty,
-                    'price' => $cart_item->price * 100,
-                    'unit_price' => $cart_item->options->unit_price * 100,
-                    'sub_total' => $cart_item->options->sub_total * 100,
-                    'product_discount_amount' => $cart_item->options->product_discount * 100,
-                    'product_discount_type' => $cart_item->options->product_discount_type,
-                    'product_tax_amount' => $cart_item->options->product_tax * 100,
-                ]);
-
-                if ($request->status == 'Completed') {
-                    $product = Product::findOrFail($cart_item->id);
-                    $product->update([
-                        'product_quantity' => $product->product_quantity + $cart_item->qty
-                    ]);
-                }
-            }
-
-            Cart::instance('sale_return')->destroy();
-        });
-
-        toast('Sale Return Updated!', 'info');
-
-        return redirect()->route('sale-returns.index');
+    if ($sale_return->status === 'Completed') {
+        throw ValidationException::withMessages([
+            'sale_return' => 'Retur yang sudah memengaruhi stok tidak dapat dihapus.',
+        ]);
     }
 
+    $sale_return->delete();
 
-    public function destroy(SaleReturn $sale_return) {
-        abort_if(Gate::denies('delete_sale_returns'), 403);
+    toast('Sale Return Deleted!', 'warning');
 
-        $sale_return->delete();
-
-        toast('Sale Return Deleted!', 'warning');
-
-        return redirect()->route('sale-returns.index');
-    }
+    return redirect()->route('sale-returns.index');
+}
 }
