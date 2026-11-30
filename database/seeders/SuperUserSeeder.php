@@ -9,24 +9,36 @@ use Spatie\Permission\Models\Role;
 
 class SuperUserSeeder extends Seeder
 {
-    /**
-     * Run the database seeds.
-     *
-     * @return void
-     */
-    public function run()
+    public function run(): void
     {
-        $user = User::create([
-            'name' => 'Administrator',
-            'email' => 'super.admin@test.com',
-            'password' => Hash::make(12345678),
-            'is_active' => 1
+        $email = env('SUPER_ADMIN_EMAIL');
+        $password = env('SUPER_ADMIN_PASSWORD');
+
+        if (!$email || !$password || strlen($password) < 12) {
+            throw new \RuntimeException(
+                'SUPER_ADMIN_EMAIL dan SUPER_ADMIN_PASSWORD wajib diisi. Password minimal 12 karakter.'
+            );
+        }
+
+        $role = Role::firstOrCreate([
+            'name' => 'Super Admin',
+            'guard_name' => 'web',
         ]);
 
-        $superAdmin = Role::create([
-            'name' => 'Super Admin'
+        $user = User::firstOrNew([
+            'email' => $email,
         ]);
 
-        $user->assignRole($superAdmin);
+        if (!$user->exists) {
+            $user->name = 'Administrator';
+            $user->password = Hash::make($password);
+        }
+
+        $user->is_active = true;
+        $user->save();
+
+        if (!$user->hasRole('Super Admin')) {
+            $user->assignRole($role);
+        }
     }
 }

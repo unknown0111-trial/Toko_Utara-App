@@ -45,7 +45,8 @@ class ProductList extends Component
         $this->resetPage();
     }
 
-    public function selectProduct($product) {
-        $this->dispatch('productSelected', $product);
-    }
+    public function selectProduct($productId)
+{
+    $this->dispatch('productSelected', (int) $productId);
+}
 }

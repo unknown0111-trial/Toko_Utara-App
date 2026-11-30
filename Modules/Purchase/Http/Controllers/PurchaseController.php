@@ -14,6 +14,8 @@ use Modules\Purchase\Entities\PurchaseDetail;
 use Modules\Purchase\Entities\PurchasePayment;
 use Modules\Purchase\Http\Requests\StorePurchaseRequest;
 use Modules\Purchase\Http\Requests\UpdatePurchaseRequest;
+use App\Services\StockMovementService;
+use Illuminate\Validation\ValidationException;
 
 class PurchaseController extends Controller
 {
@@ -79,11 +81,16 @@ class PurchaseController extends Controller
                 ]);
 
                 if ($request->status == 'Completed') {
-                    $product = Product::findOrFail($cart_item->id);
-                    $product->update([
-                        'product_quantity' => $product->product_quantity + $cart_item->qty
-                    ]);
-                }
+    app(StockMovementService::class)->record(
+        productId: (int) $cart_item->id,
+        quantity: (int) $cart_item->qty,
+        direction: 'IN',
+        movementType: 'purchase',
+        referenceType: 'Purchase',
+        referenceId: $purchase->id,
+        note: 'Penerimaan pembelian'
+    );
+}
             }
 
             Cart::instance('purchase')->destroy();
@@ -147,8 +154,21 @@ class PurchaseController extends Controller
 
 
     public function update(UpdatePurchaseRequest $request, Purchase $purchase) {
-        DB::transaction(function () use ($request, $purchase) {
+        if ($purchase->status === 'Completed') {
+    throw ValidationException::withMessages([
+        'purchase' => 'Pembelian yang sudah selesai tidak dapat diedit.'
+    ]);
+}    
+
+    DB::transaction(function () use ($request, $purchase) {
             $due_amount = $request->total_amount - $request->paid_amount;
+            
+            if ($purchase->status === 'Completed') {
+                return back()->withErrors([
+                'transaction' => 'Pembelian yang sudah menambah stok tidak dapat diedit langsung.',
+            ]);
+            }
+            
             if ($due_amount == $request->total_amount) {
                 $payment_status = 'Unpaid';
             } elseif ($due_amount > 0) {
@@ -158,12 +178,17 @@ class PurchaseController extends Controller
             }
 
             foreach ($purchase->purchaseDetails as $purchase_detail) {
-                if ($purchase->status == 'Completed') {
-                    $product = Product::findOrFail($purchase_detail->product_id);
-                    $product->update([
-                        'product_quantity' => $product->product_quantity - $purchase_detail->quantity
-                    ]);
-                }
+                if ($request->status == 'Completed') {
+    app(StockMovementService::class)->record(
+        productId: (int) $cart_item->id,
+        quantity: (int) $cart_item->qty,
+        direction: 'IN',
+        movementType: 'purchase',
+        referenceType: 'Purchase',
+        referenceId: $purchase->id,
+        note: 'Penerimaan pembelian'
+    );
+}
                 $purchase_detail->delete();
             }
 
@@ -219,12 +244,26 @@ class PurchaseController extends Controller
 
 
     public function destroy(Purchase $purchase) {
-        abort_if(Gate::denies('delete_purchases'), 403);
+    abort_if(Gate::denies('delete_purchases'), 403);
 
+    if ($purchase->status === 'Completed') {
+    throw ValidationException::withMessages([
+        'purchase' => 'Pembelian yang sudah selesai tidak dapat dihapus karena memengaruhi stok.'
+    ]);
+}
+
+    if ($purchase->status === 'Completed') {
+        return back()->withErrors([
+            'transaction' => 'Pembelian yang sudah menambah stok tidak boleh dihapus langsung. Gunakan proses pembatalan.',
+        ]);
+    }
+
+    DB::transaction(function () use ($purchase) {
         $purchase->delete();
+    });
 
-        toast('Purchase Deleted!', 'warning');
+    toast('Purchase Deleted!', 'warning');
 
-        return redirect()->route('purchases.index');
+    return redirect()->route('purchases.index');
     }
 }

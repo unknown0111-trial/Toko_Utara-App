@@ -14,6 +14,12 @@ use Modules\Sale\Entities\SaleDetails;
 use Modules\Sale\Entities\SalePayment;
 use Modules\Sale\Http\Requests\StoreSaleRequest;
 use Modules\Sale\Http\Requests\UpdateSaleRequest;
+use App\Services\StockMovementService;
+use Illuminate\Validation\ValidationException;
+
+
+
+
 
 class SaleController extends Controller
 {
@@ -79,12 +85,17 @@ class SaleController extends Controller
                     'product_tax_amount' => $cart_item->options->product_tax * 100,
                 ]);
 
-                if ($request->status == 'Shipped' || $request->status == 'Completed') {
-                    $product = Product::findOrFail($cart_item->id);
-                    $product->update([
-                        'product_quantity' => $product->product_quantity - $cart_item->qty
-                    ]);
-                }
+                if (in_array($request->status, ['Shipped', 'Completed'], true)) {
+        app(StockMovementService::class)->record(
+        productId: (int) $cart_item->id,
+        quantity: (int) $cart_item->qty,
+        direction: 'OUT',
+        movementType: 'sale',
+        referenceType: Sale::class,
+        referenceId: $sale->id,
+        note: 'Penjualan ' . $sale->reference
+    );
+}
             }
 
             Cart::instance('sale')->destroy();
@@ -148,9 +159,22 @@ class SaleController extends Controller
 
 
     public function update(UpdateSaleRequest $request, Sale $sale) {
-        DB::transaction(function () use ($request, $sale) {
+          if (in_array($sale->status, ['Shipped', 'Completed'], true)) {
+    throw ValidationException::withMessages([
+        'sale' => 'Penjualan yang sudah memengaruhi stok tidak dapat diedit. Buat transaksi koreksi jika diperlukan.',
+    ]);
+}  
+    
+    DB::transaction(function () use ($request, $sale) {
 
             $due_amount = $request->total_amount - $request->paid_amount;
+
+            if (in_array($sale->status, ['Shipped', 'Completed'], true)) {
+                return back()->withErrors([
+                    'transaction' => 'Penjualan yang sudah memengaruhi stok tidak dapat diedit langsung.',
+            ]);
+
+            }
 
             if ($due_amount == $request->total_amount) {
                 $payment_status = 'Unpaid';
@@ -204,12 +228,17 @@ class SaleController extends Controller
                     'product_tax_amount' => $cart_item->options->product_tax * 100,
                 ]);
 
-                if ($request->status == 'Shipped' || $request->status == 'Completed') {
-                    $product = Product::findOrFail($cart_item->id);
-                    $product->update([
-                        'product_quantity' => $product->product_quantity - $cart_item->qty
-                    ]);
-                }
+                if (in_array($request->status, ['Shipped', 'Completed'], true)) {
+    app(StockMovementService::class)->record(
+        productId: (int) $cart_item->id,
+        quantity: (int) $cart_item->qty,
+        direction: 'OUT',
+        movementType: 'sale',
+        referenceType: Sale::class,
+        referenceId: $sale->id,
+        note: 'Penjualan ' . $sale->reference
+    );
+}
             }
 
             Cart::instance('sale')->destroy();
@@ -222,12 +251,26 @@ class SaleController extends Controller
 
 
     public function destroy(Sale $sale) {
-        abort_if(Gate::denies('delete_sales'), 403);
+    abort_if(Gate::denies('delete_sales'), 403);
 
+    if (in_array($sale->status, ['Shipped', 'Completed'], true)) {
+    throw ValidationException::withMessages([
+        'sale' => 'Penjualan yang sudah memengaruhi stok tidak dapat dihapus.',
+    ]);
+}
+
+    if (in_array($sale->status, ['Shipped', 'Completed'], true)) {
+        return back()->withErrors([
+            'transaction' => 'Penjualan yang sudah memengaruhi stok tidak boleh dihapus langsung. Gunakan proses pembatalan.',
+        ]);
+    }
+
+    DB::transaction(function () use ($sale) {
         $sale->delete();
+    });
 
-        toast('Sale Deleted!', 'warning');
+    toast('Sale Deleted!', 'warning');
 
-        return redirect()->route('sales.index');
+    return redirect()->route('sales.index');
     }
 }

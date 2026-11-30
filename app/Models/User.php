@@ -44,8 +44,9 @@ class User extends Authenticatable implements HasMedia
      * @var array
      */
     protected $casts = [
-        'email_verified_at' => 'datetime',
-    ];
+    'email_verified_at' => 'datetime',
+    'is_active' => 'boolean',
+];
 
     protected $with = ['media'];
 
