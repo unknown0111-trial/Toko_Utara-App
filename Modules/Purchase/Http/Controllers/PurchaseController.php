@@ -2,24 +2,24 @@
 
 namespace Modules\Purchase\Http\Controllers;
 
-use Modules\Purchase\DataTables\PurchaseDataTable;
+use App\Services\StockMovementService;
 use Gloudemans\Shoppingcart\Facades\Cart;
+use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 use Modules\People\Entities\Supplier;
 use Modules\Product\Entities\Product;
+use Modules\Purchase\DataTables\PurchaseDataTable;
 use Modules\Purchase\Entities\Purchase;
 use Modules\Purchase\Entities\PurchaseDetail;
 use Modules\Purchase\Entities\PurchasePayment;
 use Modules\Purchase\Http\Requests\StorePurchaseRequest;
 use Modules\Purchase\Http\Requests\UpdatePurchaseRequest;
-use App\Services\StockMovementService;
-use Illuminate\Validation\ValidationException;
 
 class PurchaseController extends Controller
 {
-
     public function index(PurchaseDataTable $dataTable) {
         abort_if(Gate::denies('access_purchases'), 403);
 
@@ -37,16 +37,18 @@ class PurchaseController extends Controller
 
 
     public function store(StorePurchaseRequest $request) {
-        DB::transaction(function () use ($request) {
-            $due_amount = $request->total_amount - $request->paid_amount;
-            if ($due_amount == $request->total_amount) {
-                $payment_status = 'Unpaid';
-            } elseif ($due_amount > 0) {
-                $payment_status = 'Partial';
-            } else {
-                $payment_status = 'Paid';
-            }
+        $cart = Cart::instance('purchase');
 
+        if ($cart->content()->isEmpty()) {
+            throw ValidationException::withMessages([
+                'cart' => 'Keranjang pembelian tidak boleh kosong.',
+            ]);
+        }
+
+        DB::transaction(function () use ($request, $cart) {
+            [$paid, $due, $paymentStatus] = $this->paymentFigures($request);
+
+            // Pembelian baru selalu Pending. Stok hanya bertambah lewat complete().
             $purchase = Purchase::create([
                 'date' => $request->date,
                 'supplier_id' => $request->supplier_id,
@@ -54,24 +56,25 @@ class PurchaseController extends Controller
                 'tax_percentage' => $request->tax_percentage,
                 'discount_percentage' => $request->discount_percentage,
                 'shipping_amount' => $request->shipping_amount * 100,
-                'paid_amount' => $request->paid_amount * 100,
+                'paid_amount' => $paid * 100,
                 'total_amount' => $request->total_amount * 100,
-                'due_amount' => $due_amount * 100,
-                'status' => $request->status,
-                'payment_status' => $payment_status,
+                'due_amount' => $due * 100,
+                'status' => 'Pending',
+                'payment_status' => $paymentStatus,
                 'payment_method' => $request->payment_method,
                 'note' => $request->note,
-                'tax_amount' => Cart::instance('purchase')->tax() * 100,
-                'discount_amount' => Cart::instance('purchase')->discount() * 100,
+                'tax_amount' => $cart->tax() * 100,
+                'discount_amount' => $cart->discount() * 100,
+                'created_by' => auth()->id(),
             ]);
 
-            foreach (Cart::instance('purchase')->content() as $cart_item) {
+            foreach ($cart->content() as $cart_item) {
                 PurchaseDetail::create([
                     'purchase_id' => $purchase->id,
                     'product_id' => $cart_item->id,
                     'product_name' => $cart_item->name,
                     'product_code' => $cart_item->options->code,
-                    'quantity' => $cart_item->qty,
+                    'quantity' => (int) $cart_item->qty,
                     'price' => $cart_item->price * 100,
                     'unit_price' => $cart_item->options->unit_price * 100,
                     'sub_total' => $cart_item->options->sub_total * 100,
@@ -79,34 +82,22 @@ class PurchaseController extends Controller
                     'product_discount_type' => $cart_item->options->product_discount_type,
                     'product_tax_amount' => $cart_item->options->product_tax * 100,
                 ]);
-
-                if ($request->status == 'Completed') {
-    app(StockMovementService::class)->record(
-        productId: (int) $cart_item->id,
-        quantity: (int) $cart_item->qty,
-        direction: 'IN',
-        movementType: 'purchase',
-        referenceType: 'Purchase',
-        referenceId: $purchase->id,
-        note: 'Penerimaan pembelian'
-    );
-}
             }
 
-            Cart::instance('purchase')->destroy();
-
-            if ($purchase->paid_amount > 0) {
+            if ($paid > 0) {
                 PurchasePayment::create([
                     'date' => $request->date,
-                    'reference' => 'INV/'.$purchase->reference,
-                    'amount' => $purchase->paid_amount,
+                    'reference' => 'INV/' . $purchase->reference,
+                    'amount' => $paid,
                     'purchase_id' => $purchase->id,
-                    'payment_method' => $request->payment_method
+                    'payment_method' => $request->payment_method,
                 ]);
             }
         });
 
-        toast('Purchase Created!', 'success');
+        $cart->destroy();
+
+        toast('Pembelian berhasil diajukan (Pending).', 'success');
 
         return redirect()->route('purchases.index');
     }
@@ -123,6 +114,12 @@ class PurchaseController extends Controller
 
     public function edit(Purchase $purchase) {
         abort_if(Gate::denies('edit_purchases'), 403);
+
+        if ($purchase->status !== 'Pending') {
+            toast('Hanya pembelian berstatus Pending yang dapat diedit.', 'error');
+
+            return redirect()->route('purchases.index');
+        }
 
         $purchase_details = $purchase->purchaseDetails;
 
@@ -153,133 +150,284 @@ class PurchaseController extends Controller
     }
 
 
-    
-public function update(UpdatePurchaseRequest $request, Purchase $purchase)
-{
-    abort_if(Gate::denies('edit_purchases'), 403);
+    public function update(UpdatePurchaseRequest $request, Purchase $purchase) {
+        $cart = Cart::instance('purchase');
+        $cartItems = $cart->content();
 
-    if ($purchase->status === 'Completed') {
-        throw ValidationException::withMessages([
-            'purchase' => 'Pembelian selesai tidak dapat diedit. Buat transaksi koreksi baru.',
-        ]);
-    }
-
-    $cart = Cart::instance('purchase');
-    $cartItems = $cart->content();
-
-    if ($cartItems->isEmpty()) {
-        throw ValidationException::withMessages([
-            'cart' => 'Keranjang pembelian tidak boleh kosong.',
-        ]);
-    }
-
-    if ($purchase->purchasePayments()->exists()) {
-        throw ValidationException::withMessages([
-            'purchase' => 'Pembelian yang sudah memiliki pembayaran tidak dapat diedit. Jaga riwayat pembayaran tetap utuh.',
-        ]);
-    }
-
-    DB::transaction(function () use ($request, $purchase, $cartItems) {
-        $dueAmount = (float) $request->total_amount - (float) $request->paid_amount;
-
-        if ($dueAmount < 0) {
+        if ($cartItems->isEmpty()) {
             throw ValidationException::withMessages([
-                'paid_amount' => 'Jumlah pembayaran tidak boleh melebihi total pembelian.',
+                'cart' => 'Keranjang pembelian tidak boleh kosong.',
             ]);
         }
 
-        $paymentStatus = $dueAmount <= 0
-            ? 'Paid'
-            : ((float) $request->paid_amount > 0 ? 'Partial' : 'Unpaid');
+        DB::transaction(function () use ($request, $purchase, $cart, $cartItems) {
+            $locked = Purchase::lockForUpdate()->findOrFail($purchase->id);
 
-        $purchase->purchaseDetails()->delete();
-
-        $purchase->update([
-            'date' => $request->date,
-            'supplier_id' => $request->supplier_id,
-            'supplier_name' => Supplier::findOrFail($request->supplier_id)->supplier_name,
-            'tax_percentage' => $request->tax_percentage,
-            'discount_percentage' => $request->discount_percentage,
-            'shipping_amount' => round($request->shipping_amount * 100),
-            'paid_amount' => round($request->paid_amount * 100),
-            'total_amount' => round($request->total_amount * 100),
-            'due_amount' => round($dueAmount * 100),
-            'status' => $request->status,
-            'payment_status' => $paymentStatus,
-            'payment_method' => $request->payment_method,
-            'note' => $request->note,
-            'tax_amount' => Cart::instance('purchase')->tax() * 100,
-            'discount_amount' => Cart::instance('purchase')->discount() * 100,
-        ]);
-
-        foreach ($cartItems as $item) {
-            $product = Product::findOrFail($item->id);
-            $quantity = filter_var($item->qty, FILTER_VALIDATE_INT);
-
-            if (!$quantity || $quantity < 1) {
+            if ($locked->status !== 'Pending') {
                 throw ValidationException::withMessages([
-                    'cart' => 'Jumlah produk pembelian tidak valid.',
+                    'purchase' => 'Hanya pembelian berstatus Pending yang dapat diedit.',
                 ]);
             }
 
-            PurchaseDetail::create([
-                'purchase_id' => $purchase->id,
-                'product_id' => $product->id,
-                'product_name' => $product->product_name,
-                'product_code' => $product->product_code,
-                'quantity' => $quantity,
-                'price' => $item->price * 100,
-                'unit_price' => $item->options->unit_price * 100,
-                'sub_total' => $item->options->sub_total * 100,
-                'product_discount_amount' => $item->options->product_discount * 100,
-                'product_discount_type' => $item->options->product_discount_type,
-                'product_tax_amount' => $item->options->product_tax * 100,
+            if ($locked->purchasePayments()->exists()) {
+                throw ValidationException::withMessages([
+                    'purchase' => 'Pembelian yang sudah memiliki pembayaran tidak dapat diedit. Jaga riwayat pembayaran tetap utuh.',
+                ]);
+            }
+
+            [$paid, $due, $paymentStatus] = $this->paymentFigures($request);
+
+            $locked->purchaseDetails()->delete();
+
+            $locked->update([
+                'date' => $request->date,
+                'supplier_id' => $request->supplier_id,
+                'supplier_name' => Supplier::findOrFail($request->supplier_id)->supplier_name,
+                'tax_percentage' => $request->tax_percentage,
+                'discount_percentage' => $request->discount_percentage,
+                'shipping_amount' => round($request->shipping_amount * 100),
+                'paid_amount' => round($paid * 100),
+                'total_amount' => round($request->total_amount * 100),
+                'due_amount' => round($due * 100),
+                'status' => 'Pending',
+                'payment_status' => $paymentStatus,
+                'payment_method' => $request->payment_method,
+                'note' => $request->note,
+                'tax_amount' => $cart->tax() * 100,
+                'discount_amount' => $cart->discount() * 100,
             ]);
 
-            if ($request->status === 'Completed') {
+            foreach ($cartItems as $item) {
+                $product = Product::findOrFail($item->id);
+                $quantity = filter_var($item->qty, FILTER_VALIDATE_INT);
+
+                if (!$quantity || $quantity < 1) {
+                    throw ValidationException::withMessages([
+                        'cart' => 'Jumlah produk pembelian tidak valid.',
+                    ]);
+                }
+
+                PurchaseDetail::create([
+                    'purchase_id' => $locked->id,
+                    'product_id' => $product->id,
+                    'product_name' => $product->product_name,
+                    'product_code' => $product->product_code,
+                    'quantity' => $quantity,
+                    'price' => $item->price * 100,
+                    'unit_price' => $item->options->unit_price * 100,
+                    'sub_total' => $item->options->sub_total * 100,
+                    'product_discount_amount' => $item->options->product_discount * 100,
+                    'product_discount_type' => $item->options->product_discount_type,
+                    'product_tax_amount' => $item->options->product_tax * 100,
+                ]);
+            }
+
+            // Perbaikan: pembayaran awal selalu punya baris riwayat pembayaran.
+            if ($paid > 0) {
+                PurchasePayment::create([
+                    'date' => $request->date,
+                    'reference' => 'INV/' . $locked->reference,
+                    'amount' => $paid,
+                    'purchase_id' => $locked->id,
+                    'payment_method' => $request->payment_method,
+                ]);
+            }
+        });
+
+        $cart->destroy();
+
+        toast('Pembelian berhasil diperbarui.', 'success');
+
+        return redirect()->route('purchases.index');
+    }
+
+
+    public function approve(Purchase $purchase) {
+        abort_if(Gate::denies('approve_purchases'), 403);
+
+        DB::transaction(function () use ($purchase) {
+            $locked = Purchase::lockForUpdate()->findOrFail($purchase->id);
+
+            if ($locked->status !== 'Pending') {
+                throw ValidationException::withMessages([
+                    'purchase' => 'Hanya pembelian berstatus Pending yang dapat disetujui.',
+                ]);
+            }
+
+            $locked->forceFill([
+                'status' => 'Approved',
+                'approved_by' => auth()->id(),
+                'approved_at' => now(),
+            ])->save();
+        });
+
+        toast('Pembelian disetujui (Approved). Stok belum bertambah sampai barang diterima.', 'success');
+
+        return redirect()->route('purchases.index');
+    }
+
+
+    public function complete(Purchase $purchase) {
+        abort_if(Gate::denies('complete_purchases'), 403);
+
+        DB::transaction(function () use ($purchase) {
+            $locked = Purchase::lockForUpdate()->findOrFail($purchase->id);
+
+            // Idempoten: stok hanya bertambah dari status Approved dan sekali saja.
+            if ($locked->status !== 'Approved' || $locked->completed_at !== null) {
+                throw ValidationException::withMessages([
+                    'purchase' => 'Hanya pembelian berstatus Approved yang dapat dikonfirmasi diterima.',
+                ]);
+            }
+
+            foreach ($this->quantitiesByProduct($locked) as $productId => $quantity) {
+                if (!Product::whereKey($productId)->exists()) {
+                    continue;
+                }
+
                 app(StockMovementService::class)->record(
-                    productId: $product->id,
-                    quantity: $quantity,
+                    productId: (int) $productId,
+                    quantity: (int) $quantity,
                     direction: 'IN',
                     movementType: 'purchase',
                     referenceType: Purchase::class,
-                    referenceId: $purchase->id,
-                    note: 'Penerimaan pembelian ' . $purchase->reference
+                    referenceId: $locked->id,
+                    note: 'Penerimaan pembelian ' . $locked->reference
                 );
             }
-        }
-    });
 
-    $cart->destroy();
+            $locked->forceFill([
+                'status' => 'Completed',
+                'completed_by' => auth()->id(),
+                'completed_at' => now(),
+            ])->save();
+        });
 
-    toast('Purchase Updated!', 'success');
+        toast('Penerimaan barang dikonfirmasi. Stok bertambah.', 'success');
 
-    return redirect()->route('purchases.index');
-}
+        return redirect()->route('purchases.index');
+    }
 
+
+    public function void(Request $request, Purchase $purchase) {
+        abort_if(Gate::denies('void_purchases'), 403);
+
+        $data = $request->validate([
+            'cancel_reason' => ['required', 'string', 'min:5', 'max:500'],
+        ]);
+
+        DB::transaction(function () use ($purchase, $data) {
+            $locked = Purchase::lockForUpdate()->findOrFail($purchase->id);
+
+            if ($locked->status === 'Cancelled') {
+                throw ValidationException::withMessages([
+                    'purchase' => 'Pembelian ini sudah dibatalkan.',
+                ]);
+            }
+
+            // Stok hanya pernah bertambah jika pembelian sudah Completed.
+            if ($locked->status === 'Completed') {
+                $needed = $this->quantitiesByProduct($locked);
+
+                // Pemeriksaan stok dulu: jika sebagian barang sudah terjual, pembatalan ditolak.
+                foreach ($needed as $productId => $quantity) {
+                    $product = Product::whereKey($productId)->lockForUpdate()->first();
+
+                    if ($product && $product->product_quantity < $quantity) {
+                        throw ValidationException::withMessages([
+                            'purchase' => 'Pembelian tidak dapat dibatalkan: stok "' . $product->product_name
+                                . '" (' . $product->product_quantity . ') lebih kecil dari jumlah yang diterima ('
+                                . $quantity . '). Sebagian barang sudah terjual; lakukan koreksi lewat Adjustment.',
+                        ]);
+                    }
+                }
+
+                foreach ($needed as $productId => $quantity) {
+                    if (!Product::whereKey($productId)->exists()) {
+                        continue;
+                    }
+
+                    app(StockMovementService::class)->record(
+                        productId: (int) $productId,
+                        quantity: (int) $quantity,
+                        direction: 'OUT',
+                        movementType: 'purchase_void',
+                        referenceType: Purchase::class,
+                        referenceId: $locked->id,
+                        note: 'Void pembelian ' . $locked->reference
+                    );
+                }
+            }
+
+            $hadPayments = $locked->purchasePayments()->exists();
+
+            $locked->purchasePayments()->update(['status' => 'Void']);
+
+            $locked->forceFill([
+                'status' => 'Cancelled',
+                'due_amount' => 0,
+                'payment_status' => $hadPayments ? 'Void' : $locked->payment_status,
+                'cancel_reason' => $data['cancel_reason'],
+                'cancelled_at' => now(),
+                'cancelled_by' => auth()->id(),
+            ])->save();
+        });
+
+        toast('Pembelian berhasil di-Void.', 'success');
+
+        return redirect()->route('purchases.index');
+    }
 
 
     public function destroy(Purchase $purchase) {
-    abort_if(Gate::denies('delete_purchases'), 403);
+        abort_if(Gate::denies('delete_purchases'), 403);
 
-    if ($purchase->status === 'Completed') {
-    throw ValidationException::withMessages([
-        'purchase' => 'Pembelian yang sudah selesai tidak dapat dihapus karena memengaruhi stok.'
-    ]);
-}
+        if ($purchase->status !== 'Pending' || $purchase->purchasePayments()->exists()) {
+            throw ValidationException::withMessages([
+                'purchase' => 'Hanya pembelian Pending tanpa pembayaran yang dapat dihapus. Gunakan Void untuk membatalkan.',
+            ]);
+        }
 
-    if ($purchase->status === 'Completed') {
-        return back()->withErrors([
-            'transaction' => 'Pembelian yang sudah menambah stok tidak boleh dihapus langsung. Gunakan proses pembatalan.',
-        ]);
+        DB::transaction(function () use ($purchase) {
+            $purchase->delete();
+        });
+
+        toast('Pembelian dihapus.', 'warning');
+
+        return redirect()->route('purchases.index');
     }
 
-    DB::transaction(function () use ($purchase) {
-        $purchase->delete();
-    });
 
-    toast('Purchase Deleted!', 'warning');
+    /**
+     * Pembayaran ke supplier hanya boleh dicatat pengguna yang berizin
+     * access_purchase_payments; selain itu pembelian dimulai tanpa pembayaran.
+     */
+    private function paymentFigures(Request $request): array {
+        $total = (float) $request->total_amount;
+        $paid = Gate::allows('access_purchase_payments') ? (float) $request->paid_amount : 0.0;
+        $due = $total - $paid;
 
-    return redirect()->route('purchases.index');
+        $status = $due <= 0 ? 'Paid' : ($paid > 0 ? 'Partial' : 'Unpaid');
+
+        return [$paid, $due, $status];
+    }
+
+    /**
+     * Total kuantitas per produk, terurut menurut ID agar urutan penguncian baris konsisten.
+     */
+    private function quantitiesByProduct(Purchase $purchase): array {
+        $totals = [];
+
+        foreach ($purchase->purchaseDetails as $detail) {
+            if (!$detail->product_id) {
+                continue;
+            }
+
+            $totals[$detail->product_id] = ($totals[$detail->product_id] ?? 0) + (int) $detail->quantity;
+        }
+
+        ksort($totals);
+
+        return $totals;
     }
 }

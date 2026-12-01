@@ -1,4 +1,27 @@
 <script src="https://code.jquery.com/jquery-3.7.0.min.js" integrity="sha256-2Pmvv0kuTBOenSvLm6bvfBSSHrUJ+3A7x6P5Ebd07/g=" crossorigin="anonymous"></script>
+<script>
+    // Bahasa Indonesia untuk semua DataTables. Didaftarkan pada jQuery ready paling awal.
+    $(function () {
+        if ($.fn.dataTable) {
+            $.extend(true, $.fn.dataTable.defaults, {
+                language: {
+                    decimal: ',',
+                    thousands: '.',
+                    emptyTable: 'Belum ada data',
+                    info: 'Menampilkan _START_ - _END_ dari _TOTAL_ data',
+                    infoEmpty: 'Tidak ada data',
+                    infoFiltered: '(disaring dari _MAX_ total data)',
+                    lengthMenu: 'Tampilkan _MENU_ data',
+                    loadingRecords: 'Memuat...',
+                    processing: 'Memproses...',
+                    search: 'Cari:',
+                    zeroRecords: 'Data tidak ditemukan',
+                    paginate: { first: 'Awal', last: 'Akhir', next: 'Berikutnya', previous: 'Sebelumnya' }
+                }
+            });
+        }
+    });
+</script>
 @vite('resources/js/app.js')
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.7/pdfmake.min.js"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.7/vfs_fonts.js"></script>

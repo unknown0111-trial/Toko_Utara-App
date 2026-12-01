@@ -17,8 +17,16 @@ Route::group(['middleware' => 'auth'], function () {
     Route::get('/app/pos', 'PosController@index')->name('app.pos.index');
     Route::post('/app/pos', 'PosController@store')->name('app.pos.store');
 
+        //Nota HTML (struk thermal)
+    Route::get('/sales/{sale}/receipt', function (\Modules\Sale\Entities\Sale $sale) {
+        abort_if(\Illuminate\Support\Facades\Gate::denies('show_sales'), 403);
+
+        return view('sale::receipt', compact('sale'));
+    })->name('sales.receipt');
+
     //Generate PDF
-    Route::get('/sales/pdf/{id}', function ($id) {
+        Route::get('/sales/pdf/{id}', function ($id) {
+        abort_if(\Illuminate\Support\Facades\Gate::denies('show_sales'), 403);
         $sale = \Modules\Sale\Entities\Sale::findOrFail($id);
         $customer = \Modules\People\Entities\Customer::findOrFail($sale->customer_id);
 
@@ -30,7 +38,8 @@ Route::group(['middleware' => 'auth'], function () {
         return $pdf->stream('sale-'. $sale->reference .'.pdf');
     })->name('sales.pdf');
 
-    Route::get('/sales/pos/pdf/{id}', function ($id) {
+        Route::get('/sales/pos/pdf/{id}', function ($id) {
+        abort_if(\Illuminate\Support\Facades\Gate::denies('show_sales'), 403);
         $sale = \Modules\Sale\Entities\Sale::findOrFail($id);
 
         $pdf = \PDF::loadView('sale::print-pos', [
@@ -45,6 +54,7 @@ Route::group(['middleware' => 'auth'], function () {
     })->name('sales.pos.pdf');
 
     //Sales
+    Route::post('/sales/{sale}/void', 'SaleController@void')->name('sales.void');
     Route::resource('sales', 'SaleController');
 
     //Payments

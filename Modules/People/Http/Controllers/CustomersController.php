@@ -62,13 +62,15 @@ class CustomersController extends Controller
 
     public function edit(Customer $customer) {
         abort_if(Gate::denies('edit_customers'), 403);
+        abort_if($customer->isWalkIn(), 403, 'Pelanggan Umum tidak dapat diubah.');
 
         return view('people::customers.edit', compact('customer'));
     }
 
 
     public function update(Request $request, Customer $customer) {
-        abort_if(Gate::denies('update_customers'), 403);
+                abort_if(Gate::denies('edit_customers'), 403);
+        abort_if($customer->isWalkIn(), 403, 'Pelanggan Umum tidak dapat diubah.');
 
         $request->validate([
             'customer_name'  => 'required|string|max:255',
@@ -95,7 +97,8 @@ class CustomersController extends Controller
 
 
     public function destroy(Customer $customer) {
-        abort_if(Gate::denies('delete_customers'), 403);
+                abort_if(Gate::denies('delete_customers'), 403);
+        abort_if($customer->isWalkIn(), 403, 'Pelanggan Umum tidak dapat dihapus.');
 
         $customer->delete();
 

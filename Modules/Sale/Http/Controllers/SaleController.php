@@ -117,6 +117,58 @@ class SaleController extends Controller
     }
 
 
+    public function void(\Illuminate\Http\Request $request, Sale $sale) {
+        abort_if(Gate::denies('void_sales'), 403);
+
+        $data = $request->validate([
+            'cancel_reason' => ['required', 'string', 'min:5', 'max:500'],
+        ]);
+
+        DB::transaction(function () use ($sale, $data) {
+            $sale = Sale::lockForUpdate()->findOrFail($sale->id);
+
+            if ($sale->status === 'Cancelled') {
+                throw ValidationException::withMessages([
+                    'sale' => 'Penjualan ini sudah dibatalkan.',
+                ]);
+            }
+
+            // Stok hanya berkurang untuk status Shipped/Completed, jadi hanya itu yang dikembalikan.
+            if (in_array($sale->status, ['Shipped', 'Completed'], true)) {
+                foreach ($sale->saleDetails as $detail) {
+                    if (!$detail->product_id || !Product::whereKey($detail->product_id)->exists()) {
+                        continue;
+                    }
+
+                    app(StockMovementService::class)->record(
+                        productId: (int) $detail->product_id,
+                        quantity: (int) $detail->quantity,
+                        direction: 'IN',
+                        movementType: 'sale_void',
+                        referenceType: Sale::class,
+                        referenceId: $sale->id,
+                        note: 'Void penjualan ' . $sale->reference
+                    );
+                }
+            }
+
+            $sale->salePayments()->update(['status' => 'Void']);
+
+            $sale->forceFill([
+                'status' => 'Cancelled',
+                'due_amount' => 0,
+                'cancel_reason' => $data['cancel_reason'],
+                'cancelled_at' => now(),
+                'cancelled_by' => auth()->id(),
+            ])->save();
+        });
+
+        toast('Penjualan berhasil di-Void.', 'success');
+
+        return redirect()->route('sales.index');
+    }
+
+
     public function show(Sale $sale) {
         abort_if(Gate::denies('show_sales'), 403);
 
@@ -160,6 +212,17 @@ class SaleController extends Controller
 
     
 public function update(UpdateSaleRequest $request, Sale $sale)
+{
+    if ($sale->status === 'Cancelled') {
+        throw ValidationException::withMessages([
+            'sale' => 'Penjualan yang sudah di-Void tidak dapat diedit.',
+        ]);
+    }
+
+    return $this->performUpdate($request, $sale);
+}
+
+private function performUpdate(UpdateSaleRequest $request, Sale $sale)
 {
     abort_if(Gate::denies('edit_sales'), 403);
 
@@ -266,6 +329,12 @@ public function update(UpdateSaleRequest $request, Sale $sale)
 
     public function destroy(Sale $sale) {
     abort_if(Gate::denies('delete_sales'), 403);
+
+    if ($sale->status !== 'Pending' || $sale->salePayments()->exists()) {
+        throw ValidationException::withMessages([
+            'sale' => 'Hanya penjualan Pending tanpa pembayaran yang dapat dihapus. Gunakan Void untuk membatalkan transaksi.',
+        ]);
+    }
 
     if (in_array($sale->status, ['Shipped', 'Completed'], true)) {
     throw ValidationException::withMessages([

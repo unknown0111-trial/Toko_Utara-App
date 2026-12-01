@@ -70,13 +70,13 @@
                                 <div class="col-md-6">
                                     <div class="form-group">
                                         <label for="product_cost">Cost <span class="text-danger">*</span></label>
-                                        <input id="product_cost" type="text" class="form-control" min="0" name="product_cost" required value="{{ $product->product_cost }}">
+                                        <input id="product_cost" type="text" class="form-control" min="0" name="product_cost" required value="{{ $product->product_cost }}" @cannot('edit_product_prices') readonly @endcannot>
                                     </div>
                                 </div>
                                 <div class="col-md-6">
                                     <div class="form-group">
                                         <label for="product_price">Price <span class="text-danger">*</span></label>
-                                        <input id="product_price" type="text" class="form-control" min="0" name="product_price" required value="{{ $product->product_price }}">
+                                        <input id="product_price" type="text" class="form-control" min="0" name="product_price" required value="{{ $product->product_price }}" @cannot('edit_product_prices') readonly @endcannot>
                                     </div>
                                 </div>
                             </div>
@@ -84,8 +84,8 @@
                             <div class="form-row">
                                 <div class="col-md-6">
                                     <div class="form-group">
-                                        <label for="product_quantity">Quantity <span class="text-danger">*</span></label>
-                                        <input type="number" class="form-control" name="product_quantity" required value="{{ $product->product_quantity }}" min="1">
+                                        <label for="product_quantity">Quantity (hanya baca, ubah lewat transaksi atau Adjustment)</label>
+                                        <input type="number" class="form-control" value="{{ $product->product_quantity }}" readonly disabled>
                                     </div>
                                 </div>
                                 <div class="col-md-6">

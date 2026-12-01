@@ -4,12 +4,15 @@ namespace Modules\Setting\Http\Controllers;
 
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
+use Illuminate\Support\Facades\Gate;
 use Modules\Setting\Entities\Unit;
 
-class   UnitsController extends Controller
+class UnitsController extends Controller
 {
 
     public function index() {
+        abort_if(Gate::denies('access_units'), 403);
+
         $units = Unit::all();
 
         return view('setting::units.index', [
@@ -18,10 +21,14 @@ class   UnitsController extends Controller
     }
 
     public function create() {
+        abort_if(Gate::denies('access_units'), 403);
+
         return view('setting::units.create');
     }
 
     public function store(Request $request) {
+        abort_if(Gate::denies('access_units'), 403);
+
         $request->validate([
             'name'       => 'required|string|max:255',
             'short_name' => 'required|string|max:255'
@@ -40,12 +47,16 @@ class   UnitsController extends Controller
     }
 
     public function edit(Unit $unit) {
+        abort_if(Gate::denies('access_units'), 403);
+
         return view('setting::units.edit', [
             'unit' => $unit
         ]);
     }
 
     public function update(Request $request, Unit $unit) {
+        abort_if(Gate::denies('access_units'), 403);
+
         $request->validate([
             'name'       => 'required|string|max:255',
             'short_name' => 'required|string|max:255'
@@ -64,6 +75,8 @@ class   UnitsController extends Controller
     }
 
     public function destroy(Unit $unit) {
+        abort_if(Gate::denies('access_units'), 403);
+
         $unit->delete();
 
         toast('Unit Deleted!', 'warning');

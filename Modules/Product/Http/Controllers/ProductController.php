@@ -6,7 +6,9 @@ use Modules\Product\DataTables\ProductDataTable;
 use Illuminate\Contracts\Support\Renderable;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Modules\Product\Entities\Product;
 use Modules\Product\Http\Requests\StoreProductRequest;
@@ -35,7 +37,7 @@ class ProductController extends Controller
 {
     $initialQuantity = (int) $request->input('product_quantity', 0);
 
-    $productData = $request->except(['document', 'product_quantity']);
+        $productData = $request->safe()->except(['product_quantity']);
     $productData['product_quantity'] = 0;
 
     $product = Product::create($productData);
@@ -80,7 +82,14 @@ class ProductController extends Controller
 
 
     public function update(UpdateProductRequest $request, Product $product) {
-        $product->update($request->except(['document', 'product_quantity']));
+                $data = $request->safe()->except(['product_quantity']);
+
+        // Harga beli/jual hanya boleh diubah oleh pengguna dengan izin khusus.
+        if (Gate::denies('edit_product_prices')) {
+            unset($data['product_cost'], $data['product_price']);
+        }
+
+        $product->update($data);
 
         if ($request->has('document')) {
             if (count($product->getMedia('images')) > 0) {
@@ -108,6 +117,19 @@ class ProductController extends Controller
 
     public function destroy(Product $product) {
         abort_if(Gate::denies('delete_products'), 403);
+
+                $usedIn = [
+            'sale_details', 'purchase_details', 'adjusted_products',
+            'sale_return_details', 'purchase_return_details', 'quotation_details',
+        ];
+
+        foreach ($usedIn as $table) {
+            if (Schema::hasTable($table) && DB::table($table)->where('product_id', $product->id)->exists()) {
+                toast('Produk sudah memiliki riwayat transaksi dan tidak dapat dihapus.', 'error');
+
+                return redirect()->route('products.index');
+            }
+        }
 
         $product->delete();
 

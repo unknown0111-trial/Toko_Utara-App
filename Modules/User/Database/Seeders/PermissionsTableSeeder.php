@@ -37,6 +37,8 @@ class PermissionsTableSeeder extends Seeder
             'delete_quotations',
             'create_quotation_sales',
             'send_quotation_mails',
+            // Adjustment bersifat append-only: koreksi dibuat sebagai adjustment baru.
+            'edit_adjustments', 'delete_adjustments',
             'access_expenses',
             'create_expenses',
             'edit_expenses',
@@ -59,6 +61,18 @@ class PermissionsTableSeeder extends Seeder
             'delete_sales',
             'create_pos_sales',
             'access_sale_payments',
+            'edit_product_prices',
+            'void_sales',
+            'approve_purchases',
+            'complete_purchases',
+            'void_purchases',
+            'access_product_requests',
+            'show_product_requests',
+            'create_product_requests',
+            'review_product_requests',
+            'fulfill_product_requests',
+            'edit_sale_payments',
+            'delete_sale_payments',
             'access_sale_returns',
             'create_sale_returns',
             'show_sale_returns',
@@ -98,7 +112,20 @@ class PermissionsTableSeeder extends Seeder
             'guard_name' => 'web',
         ]);
 
-        $owner->syncPermissions($permissions);
+                // Modul di luar scope PRD/DFD Toko Utara tidak diberikan ke Owner.
+        $outOfScope = [
+            'access_quotations', 'create_quotations', 'show_quotations',
+            'edit_quotations', 'delete_quotations', 'create_quotation_sales',
+
+            'access_expenses', 'create_expenses', 'edit_expenses',
+            'delete_expenses', 'access_expense_categories',
+            'access_sale_returns', 'create_sale_returns', 'show_sale_returns',
+            'edit_sale_returns', 'delete_sale_returns', 'access_sale_return_payments',
+            'access_purchase_returns', 'create_purchase_returns', 'show_purchase_returns',
+            'edit_purchase_returns', 'delete_purchase_returns', 'access_purchase_return_payments',
+        ];
+
+        $owner->syncPermissions(array_values(array_diff($permissions, $outOfScope)));
 
         $employee = Role::firstOrCreate([
             'name' => 'Employee',
@@ -106,6 +133,17 @@ class PermissionsTableSeeder extends Seeder
         ]);
 
         $employee->syncPermissions([
+            'access_suppliers',
+            'show_suppliers',
+            'access_purchases',
+            'show_purchases',
+            'create_purchases',
+            'edit_purchases',
+            'complete_purchases',
+            'access_product_requests',
+            'show_product_requests',
+            'create_product_requests',
+            'fulfill_product_requests',
             'edit_own_profile',
             'access_products',
             'show_products',

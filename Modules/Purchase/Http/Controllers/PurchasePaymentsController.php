@@ -56,6 +56,18 @@ public function store(Request $request, PaymentBalanceService $service)
     return redirect()->route('purchases.index');
 }
 
+public function edit($purchase_id, PurchasePayment $purchasePayment)
+{
+    abort_if(Gate::denies('access_purchase_payments'), 403);
+
+    $purchase = \Modules\Purchase\Entities\Purchase::findOrFail($purchase_id);
+
+    abort_if((int) $purchasePayment->purchase_id !== (int) $purchase->id, 404);
+
+    return view('purchase::payments.edit', compact('purchase', 'purchasePayment'));
+}
+
+
 public function update(Request $request, PurchasePayment $purchasePayment, PaymentBalanceService $service)
 {
     abort_if(Gate::denies('access_purchase_payments'), 403);

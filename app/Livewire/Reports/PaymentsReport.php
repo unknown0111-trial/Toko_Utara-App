@@ -66,11 +66,11 @@ class PaymentsReport extends Component
 
     public function getQuery() {
         if ($this->payments == 'sale') {
-            $this->query = SalePayment::query()->with('sale');
+            $this->query = SalePayment::query()->where('status', '!=', 'Void')->with('sale');
         } elseif ($this->payments == 'sale_return') {
             $this->query = SaleReturnPayment::query()->with('saleReturn');
         } elseif ($this->payments == 'purchase') {
-            $this->query = PurchasePayment::query()->with('purchase');
+            $this->query = PurchasePayment::query()->where('status', '!=', 'Void')->with('purchase');
         } elseif ($this->payments == 'purchase_return') {
             $this->query = PurchaseReturnPayment::query()->with('purchaseReturn');
         } else {
