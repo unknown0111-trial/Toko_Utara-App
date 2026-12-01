@@ -35,7 +35,10 @@ class PurchasesReport extends Component
     }
 
     public function render() {
-        $purchases = Purchase::whereDate('date', '>=', $this->start_date)
+        $purchases = Purchase::when(!$this->purchase_status, function ($query) {
+                return $query->where('status', '!=', 'Cancelled');
+            })
+            ->whereDate('date', '>=', $this->start_date)
             ->whereDate('date', '<=', $this->end_date)
             ->when($this->supplier_id, function ($query) {
                 return $query->where('supplier_id', $this->supplier_id);

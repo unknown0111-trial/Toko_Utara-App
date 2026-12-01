@@ -173,7 +173,7 @@ class ProfitLossReport extends Component
     }
 
     public function calculatePaymentsReceived() {
-        $sale_payments = SalePayment::when($this->start_date, function ($query) {
+        $sale_payments = SalePayment::where('status', '!=', 'Void')->when($this->start_date, function ($query) {
                 return $query->whereDate('date', '>=', $this->start_date);
             })
             ->when($this->end_date, function ($query) {
@@ -193,7 +193,7 @@ class ProfitLossReport extends Component
     }
 
     public function calculatePaymentsSent() {
-        $purchase_payments = PurchasePayment::when($this->start_date, function ($query) {
+        $purchase_payments = PurchasePayment::where('status', '!=', 'Void')->when($this->start_date, function ($query) {
                 return $query->whereDate('date', '>=', $this->start_date);
             })
             ->when($this->end_date, function ($query) {

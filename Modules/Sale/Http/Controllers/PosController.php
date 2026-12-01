@@ -7,6 +7,7 @@ use Illuminate\Contracts\Support\Renderable;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Modules\People\Entities\Customer;
 use Modules\Product\Entities\Category;
 use Modules\Product\Entities\Product;
@@ -20,7 +21,8 @@ use Illuminate\Validation\ValidationException;
 class PosController extends Controller
 {
 
-    public function index() {
+        public function index() {
+        abort_if(Gate::denies('create_pos_sales'), 403);
         Cart::instance('sale')->destroy();
 
         $customers = Customer::all();
@@ -154,6 +156,12 @@ public function store(StorePosSaleRequest $request, StockMovementService $stockM
         }
 
         $dueAmount = round($totalAmount - $paidAmount, 2);
+
+        if ($customer->isWalkIn() && $dueAmount > 0) {
+            throw ValidationException::withMessages([
+                'paid_amount' => 'Pelanggan Umum wajib membayar lunas. Pilih pelanggan terdaftar untuk pembayaran sebagian.',
+            ]);
+        }
 
         $paymentStatus = $dueAmount <= 0
             ? 'Paid'

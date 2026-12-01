@@ -23,8 +23,14 @@ class Purchase extends Model
         parent::boot();
 
         static::creating(function ($model) {
-            $number = Purchase::max('id') + 1;
-            $model->reference = make_reference_id('PR', $number);
+            // Referensi sementara yang pasti unik; nomor final dibuat dari ID setelah baris tersimpan,
+            // sehingga dua transaksi bersamaan tidak pernah mendapat nomor yang sama.
+            $model->reference = 'TMP-' . \Illuminate\Support\Str::uuid();
+        });
+
+        static::created(function ($model) {
+            $model->reference = make_reference_id('PR', $model->id);
+            $model->saveQuietly();
         });
     }
 

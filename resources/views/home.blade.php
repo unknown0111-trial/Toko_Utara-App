@@ -1,82 +1,145 @@
 @extends('layouts.app')
 
-@section('title', 'Home')
+@section('title', 'Beranda')
 
 @section('breadcrumb')
     <ol class="breadcrumb border-0 m-0">
-        <li class="breadcrumb-item active">Home</li>
+        <li class="breadcrumb-item active">Beranda</li>
     </ol>
 @endsection
 
 @section('content')
+    @php
+        $lowStockCount = auth()->user()->can('access_products')
+            ? \Modules\Product\Entities\Product::whereColumn('product_quantity', '<=', 'product_stock_alert')->count()
+            : null;
+        $pendingRequests = auth()->user()->can('access_product_requests')
+            ? \Modules\ProductRequest\Entities\ProductRequest::where('status', 'Pending')->count()
+            : null;
+        $pendingPurchases = auth()->user()->can('approve_purchases')
+            ? \Modules\Purchase\Entities\Purchase::where('status', 'Pending')->count()
+            : null;
+        $awaitingReceipt = auth()->user()->can('complete_purchases')
+            ? \Modules\Purchase\Entities\Purchase::where('status', 'Approved')->count()
+            : null;
+    @endphp
+
     <div class="container-fluid">
-        @can('show_total_stats')
-        <div class="row">
-            <div class="col-md-6 col-lg-3">
-                <div class="card border-0">
-                    <div class="card-body p-0 d-flex align-items-center shadow-sm">
-                        <div class="bg-gradient-primary p-4 mfe-3 rounded-left">
-                            <i class="bi bi-bar-chart font-2xl"></i>
-                        </div>
-                        <div>
-                            <div class="text-value text-primary">{{ format_currency($revenue) }}</div>
-                            <div class="text-muted text-uppercase font-weight-bold small">Revenue</div>
-                        </div>
-                    </div>
-                </div>
+        <div class="tu-welcome">
+            <div>
+                <h2>Selamat datang, {{ auth()->user()->name }}</h2>
+                <p>{{ now()->locale('id')->translatedFormat('l, d F Y') }} &middot; {{ settings()->company_name }}</p>
             </div>
-
-            <div class="col-md-6 col-lg-3">
-                <div class="card border-0">
-                    <div class="card-body p-0 d-flex align-items-center shadow-sm">
-                        <div class="bg-gradient-warning p-4 mfe-3 rounded-left">
-                            <i class="bi bi-arrow-return-left font-2xl"></i>
-                        </div>
-                        <div>
-                            <div class="text-value text-warning">{{ format_currency($sale_returns) }}</div>
-                            <div class="text-muted text-uppercase font-weight-bold small">Sales Return</div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="col-md-6 col-lg-3">
-                <div class="card border-0">
-                    <div class="card-body p-0 d-flex align-items-center shadow-sm">
-                        <div class="bg-gradient-success p-4 mfe-3 rounded-left">
-                            <i class="bi bi-arrow-return-right font-2xl"></i>
-                        </div>
-                        <div>
-                            <div class="text-value text-success">{{ format_currency($purchase_returns) }}</div>
-                            <div class="text-muted text-uppercase font-weight-bold small">Purchases Return</div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="col-md-6 col-lg-3">
-                <div class="card border-0">
-                    <div class="card-body p-0 d-flex align-items-center shadow-sm">
-                        <div class="bg-gradient-info p-4 mfe-3 rounded-left">
-                            <i class="bi bi-trophy font-2xl"></i>
-                        </div>
-                        <div>
-                            <div class="text-value text-info">{{ format_currency($profit) }}</div>
-                            <div class="text-muted text-uppercase font-weight-bold small">Profit</div>
-                        </div>
-                    </div>
-                </div>
-            </div>
+            @can('create_pos_sales')
+                <a href="{{ route('app.pos.index') }}" class="btn btn-gold btn-lg">
+                    <i class="bi bi-cart mr-1"></i> Buka Kasir
+                </a>
+            @endcan
         </div>
-        @endcan
+
+        <div class="row mb-4">
+            @can('show_total_stats')
+                <div class="col-md-6 col-lg-3 mb-3">
+                    <div class="card h-100"><div class="tu-stat">
+                        <div class="tu-icon"><i class="bi bi-bar-chart"></i></div>
+                        <div><div class="tu-value">{{ format_currency($revenue) }}</div><div class="tu-label">Pendapatan</div></div>
+                    </div></div>
+                </div>
+                <div class="col-md-6 col-lg-3 mb-3">
+                    <div class="card h-100"><div class="tu-stat">
+                        <div class="tu-icon gold"><i class="bi bi-trophy"></i></div>
+                        <div><div class="tu-value">{{ format_currency($profit) }}</div><div class="tu-label">Laba</div></div>
+                    </div></div>
+                </div>
+            @endcan
+
+            @if(!is_null($lowStockCount))
+                <div class="col-md-6 col-lg-3 mb-3">
+                    <a href="{{ route('stock-report.index', ['stock_status' => 'low']) }}" style="text-decoration:none;color:inherit;">
+                        <div class="card h-100"><div class="tu-stat">
+                            <div class="tu-icon red"><i class="bi bi-exclamation-triangle"></i></div>
+                            <div><div class="tu-value">{{ $lowStockCount }}</div><div class="tu-label">Stok menipis</div></div>
+                        </div></div>
+                    </a>
+                </div>
+            @endif
+
+            @if(!is_null($pendingRequests))
+                <div class="col-md-6 col-lg-3 mb-3">
+                    <a href="{{ route('product-requests.index') }}" style="text-decoration:none;color:inherit;">
+                        <div class="card h-100"><div class="tu-stat">
+                            <div class="tu-icon blue"><i class="bi bi-inbox"></i></div>
+                            <div><div class="tu-value">{{ $pendingRequests }}</div><div class="tu-label">Permohonan menunggu</div></div>
+                        </div></div>
+                    </a>
+                </div>
+            @endif
+
+            @if(!is_null($pendingPurchases))
+                <div class="col-md-6 col-lg-3 mb-3">
+                    <a href="{{ route('purchases.index') }}" style="text-decoration:none;color:inherit;">
+                        <div class="card h-100"><div class="tu-stat">
+                            <div class="tu-icon gold"><i class="bi bi-hourglass-split"></i></div>
+                            <div><div class="tu-value">{{ $pendingPurchases }}</div><div class="tu-label">Pembelian perlu disetujui</div></div>
+                        </div></div>
+                    </a>
+                </div>
+            @endif
+
+            @if(!is_null($awaitingReceipt))
+                <div class="col-md-6 col-lg-3 mb-3">
+                    <a href="{{ route('purchases.index') }}" style="text-decoration:none;color:inherit;">
+                        <div class="card h-100"><div class="tu-stat">
+                            <div class="tu-icon"><i class="bi bi-box-seam"></i></div>
+                            <div><div class="tu-value">{{ $awaitingReceipt }}</div><div class="tu-label">Menunggu barang diterima</div></div>
+                        </div></div>
+                    </a>
+                </div>
+            @endif
+        </div>
+
+        <div class="row mb-4">
+            @can('create_pos_sales')
+                <div class="col-md-6 col-lg-3 mb-3">
+                    <a class="tu-tile" href="{{ route('app.pos.index') }}">
+                        <div class="tu-icon"><i class="bi bi-cart-check"></i></div>
+                        <div><strong>Kasir</strong><span>Catat penjualan baru</span></div>
+                    </a>
+                </div>
+            @endcan
+            @can('create_product_requests')
+                <div class="col-md-6 col-lg-3 mb-3">
+                    <a class="tu-tile" href="{{ route('product-requests.create') }}">
+                        <div class="tu-icon"><i class="bi bi-journal-plus"></i></div>
+                        <div><strong>Catat Permohonan</strong><span>Barang yang diminta pembeli</span></div>
+                    </a>
+                </div>
+            @endcan
+            @can('create_purchases')
+                <div class="col-md-6 col-lg-3 mb-3">
+                    <a class="tu-tile" href="{{ route('purchases.create') }}">
+                        <div class="tu-icon"><i class="bi bi-bag-plus"></i></div>
+                        <div><strong>Ajukan Pembelian</strong><span>Stok masuk dari supplier</span></div>
+                    </a>
+                </div>
+            @endcan
+            @can('access_products')
+                <div class="col-md-6 col-lg-3 mb-3">
+                    <a class="tu-tile" href="{{ route('products.index') }}">
+                        <div class="tu-icon"><i class="bi bi-boxes"></i></div>
+                        <div><strong>Daftar Produk</strong><span>Lihat stok dan harga</span></div>
+                    </a>
+                </div>
+            @endcan
+        </div>
 
         @can('show_weekly_sales_purchases|show_month_overview')
         <div class="row mb-4">
             @can('show_weekly_sales_purchases')
             <div class="col-lg-7">
-                <div class="card border-0 shadow-sm h-100">
+                <div class="card h-100">
                     <div class="card-header">
-                        Sales & Purchases of Last 7 Days
+                        Penjualan dan Pembelian 7 Hari Terakhir
                     </div>
                     <div class="card-body">
                         <canvas id="salesPurchasesChart"></canvas>
@@ -86,9 +149,9 @@
             @endcan
             @can('show_month_overview')
             <div class="col-lg-5">
-                <div class="card border-0 shadow-sm h-100">
+                <div class="card h-100">
                     <div class="card-header">
-                        Overview of {{ now()->format('F, Y') }}
+                        Ringkasan {{ now()->locale('id')->translatedFormat('F Y') }}
                     </div>
                     <div class="card-body d-flex justify-content-center">
                         <div class="chart-container" style="position: relative; height:auto; width:280px">
@@ -102,11 +165,11 @@
         @endcan
 
         @can('show_monthly_cashflow')
-        <div class="row">
+        <div class="row mb-4">
             <div class="col-lg-12">
-                <div class="card border-0 shadow-sm">
+                <div class="card">
                     <div class="card-header">
-                        Monthly Cash Flow (Payment Sent & Received)
+                        Arus Kas Bulanan (Pembayaran Keluar dan Masuk)
                     </div>
                     <div class="card-body">
                         <canvas id="paymentChart"></canvas>

@@ -35,7 +35,10 @@ class SalesReport extends Component
     }
 
     public function render() {
-        $sales = Sale::whereDate('date', '>=', $this->start_date)
+        $sales = Sale::when(!$this->sale_status, function ($query) {
+                return $query->where('status', '!=', 'Cancelled');
+            })
+            ->whereDate('date', '>=', $this->start_date)
             ->whereDate('date', '<=', $this->end_date)
             ->when($this->customer_id, function ($query) {
                 return $query->where('customer_id', $this->customer_id);

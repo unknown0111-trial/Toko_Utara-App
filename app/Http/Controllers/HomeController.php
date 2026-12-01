@@ -85,7 +85,7 @@ class HomeController extends Controller
 
         $date_range = Carbon::today()->subYear()->format('Y-m-d');
 
-        $sale_payments = SalePayment::where('date', '>=', $date_range)
+        $sale_payments = SalePayment::where('status', '!=', 'Void')->where('date', '>=', $date_range)
             ->select([
                 DB::raw("DATE_FORMAT(date, '%m-%Y') as month"),
                 DB::raw("SUM(amount) as amount")
@@ -101,7 +101,7 @@ class HomeController extends Controller
             ->groupBy('month')->orderBy('month')
             ->get()->pluck('amount', 'month');
 
-        $purchase_payments = PurchasePayment::where('date', '>=', $date_range)
+        $purchase_payments = PurchasePayment::where('status', '!=', 'Void')->where('date', '>=', $date_range)
             ->select([
                 DB::raw("DATE_FORMAT(date, '%m-%Y') as month"),
                 DB::raw("SUM(amount) as amount")

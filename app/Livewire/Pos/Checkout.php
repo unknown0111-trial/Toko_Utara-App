@@ -6,6 +6,7 @@ use Gloudemans\Shoppingcart\Facades\Cart;
 use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 use Modules\Product\Entities\Product;
+use Modules\People\Entities\Customer;
 
 class Checkout extends Component
 {
@@ -28,6 +29,7 @@ class Checkout extends Component
     {
         $this->cart_instance = $cartInstance;
         $this->customers = $customers;
+        $this->customer_id = Customer::where('customer_name', Customer::WALK_IN_NAME)->value('id');
         $this->global_discount = 0;
         $this->global_tax = 0;
         $this->shipping = 0;

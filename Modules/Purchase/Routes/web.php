@@ -15,6 +15,7 @@ Route::group(['middleware' => 'auth'], function () {
 
     //Generate PDF
     Route::get('/purchases/pdf/{id}', function ($id) {
+        abort_if(\Illuminate\Support\Facades\Gate::denies('show_purchases'), 403);
         $purchase = \Modules\Purchase\Entities\Purchase::findOrFail($id);
         $supplier = \Modules\People\Entities\Supplier::findOrFail($purchase->supplier_id);
 
@@ -27,6 +28,9 @@ Route::group(['middleware' => 'auth'], function () {
     })->name('purchases.pdf');
 
     //Sales
+    Route::post('/purchases/{purchase}/approve', 'PurchaseController@approve')->name('purchases.approve');
+    Route::post('/purchases/{purchase}/complete', 'PurchaseController@complete')->name('purchases.complete');
+    Route::post('/purchases/{purchase}/void', 'PurchaseController@void')->name('purchases.void');
     Route::resource('purchases', 'PurchaseController');
 
     //Payments

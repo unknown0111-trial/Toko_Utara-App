@@ -42,8 +42,9 @@
                                     <select wire:model="purchase_status" class="form-control" name="purchase_status">
                                         <option value="">Select Status</option>
                                         <option value="Pending">Pending</option>
-                                        <option value="Ordered">Ordered</option>
+                                        <option value="Approved">Approved</option>
                                         <option value="Completed">Completed</option>
+                                        <option value="Cancelled">Cancelled</option>
                                     </select>
                                 </div>
                             </div>
@@ -105,7 +106,11 @@
                                         <span class="badge badge-info">
                                     {{ $purchase->status }}
                                 </span>
-                                    @elseif ($purchase->status == 'Ordered')
+                                    @elseif ($purchase->status == 'Cancelled')
+                                        <span class="badge badge-danger">
+                                    {{ $purchase->status }}
+                                </span>
+                                    @elseif ($purchase->status == 'Approved')
                                         <span class="badge badge-primary">
                                     {{ $purchase->status }}
                                 </span>

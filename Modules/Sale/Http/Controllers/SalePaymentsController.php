@@ -3,7 +3,6 @@
 namespace Modules\Sale\Http\Controllers;
 
 use Modules\Sale\DataTables\SalePaymentsDataTable;
-use Illuminate\Contracts\Support\Renderable;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\DB;
@@ -34,63 +33,76 @@ class SalePaymentsController extends Controller
     }
 
 
-    
-public function store(Request $request, PaymentBalanceService $service)
-{
-    abort_if(Gate::denies('access_sale_payments'), 403);
+    public function store(Request $request, PaymentBalanceService $service)
+    {
+        abort_if(Gate::denies('access_sale_payments'), 403);
 
-    $data = $request->validate([
-        'date' => ['required', 'date'],
-        'reference' => ['required', 'string', 'max:255'],
-        'amount' => ['required', 'numeric', 'gt:0'],
-        'note' => ['nullable', 'string', 'max:1000'],
-        'sale_id' => ['required', 'exists:sales,id'],
-        'payment_method' => ['required', 'string', 'max:255'],
-    ]);
+        $data = $request->validate([
+            'date' => ['required', 'date'],
+            'reference' => ['required', 'string', 'max:255'],
+            'amount' => ['required', 'numeric', 'gt:0'],
+            'note' => ['nullable', 'string', 'max:1000'],
+            'sale_id' => ['required', 'exists:sales,id'],
+            'payment_method' => ['required', 'string', 'max:255'],
+        ]);
 
-    DB::transaction(function () use ($data, $service) {
-        $sale = Sale::lockForUpdate()->findOrFail($data['sale_id']);
-        $service->create($sale, 'salePayments', $data);
-    });
+        DB::transaction(function () use ($data, $service) {
+            $sale = Sale::lockForUpdate()->findOrFail($data['sale_id']);
+            $service->create($sale, 'salePayments', $data);
+        });
 
-    toast('Sale Payment Created!', 'success');
-    return redirect()->route('sales.index');
-}
+        toast('Sale Payment Created!', 'success');
+        return redirect()->route('sales.index');
+    }
 
-public function update(Request $request, SalePayment $salePayment, PaymentBalanceService $service)
-{
-    abort_if(Gate::denies('access_sale_payments'), 403);
 
-    $data = $request->validate([
-        'date' => ['required', 'date'],
-        'reference' => ['required', 'string', 'max:255'],
-        'amount' => ['required', 'numeric', 'gt:0'],
-        'note' => ['nullable', 'string', 'max:1000'],
-        'payment_method' => ['required', 'string', 'max:255'],
-    ]);
+    public function edit($sale_id, SalePayment $salePayment)
+    {
+        abort_if(Gate::denies('edit_sale_payments'), 403);
 
-    DB::transaction(function () use ($data, $salePayment, $service) {
-        $sale = Sale::lockForUpdate()->findOrFail($salePayment->sale_id);
-        $payment = $sale->salePayments()->findOrFail($salePayment->id);
-        $service->update($sale, 'salePayments', $payment, $data);
-    });
+        $sale = Sale::findOrFail($sale_id);
 
-    toast('Sale Payment Updated!', 'success');
-    return redirect()->route('sales.index');
-}
+        abort_if((int) $salePayment->sale_id !== (int) $sale->id, 404);
 
-public function destroy(SalePayment $salePayment, PaymentBalanceService $service)
-{
-    abort_if(Gate::denies('access_sale_payments'), 403);
+        return view('sale::payments.edit', compact('sale', 'salePayment'));
+    }
 
-    DB::transaction(function () use ($salePayment, $service) {
-        $sale = Sale::lockForUpdate()->findOrFail($salePayment->sale_id);
-        $payment = $sale->salePayments()->findOrFail($salePayment->id);
-        $service->delete($sale, 'salePayments', $payment);
-    });
 
-    toast('Sale Payment Deleted!', 'success');
-    return redirect()->route('sales.index');
-}
+    public function update(Request $request, SalePayment $salePayment, PaymentBalanceService $service)
+    {
+        abort_if(Gate::denies('edit_sale_payments'), 403);
+
+        $data = $request->validate([
+            'date' => ['required', 'date'],
+            'reference' => ['required', 'string', 'max:255'],
+            'amount' => ['required', 'numeric', 'gt:0'],
+            'note' => ['nullable', 'string', 'max:1000'],
+            'payment_method' => ['required', 'string', 'max:255'],
+        ]);
+
+        DB::transaction(function () use ($data, $salePayment, $service) {
+            $sale = Sale::lockForUpdate()->findOrFail($salePayment->sale_id);
+            $payment = $sale->salePayments()->findOrFail($salePayment->id);
+            $service->update($sale, 'salePayments', $payment, $data);
+        });
+
+        toast('Sale Payment Updated!', 'success');
+        return redirect()->route('sales.index');
+    }
+
+
+    public function destroy(SalePayment $salePayment, PaymentBalanceService $service)
+    {
+        abort_if(Gate::denies('delete_sale_payments'), 403);
+
+        DB::transaction(function () use ($salePayment, $service) {
+            $sale = Sale::lockForUpdate()->findOrFail($salePayment->sale_id);
+            $payment = $sale->salePayments()->findOrFail($salePayment->id);
+            $service->delete($sale, 'salePayments', $payment);
+        });
+
+        toast('Sale Payment Deleted!', 'success');
+        return redirect()->route('sales.index');
+    }
 
 }

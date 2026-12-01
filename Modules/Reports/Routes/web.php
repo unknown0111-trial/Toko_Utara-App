@@ -1,16 +1,5 @@
 <?php
 
-/*
-|--------------------------------------------------------------------------
-| Web Routes
-|--------------------------------------------------------------------------
-|
-| Here is where you can register web routes for your application. These
-| routes are loaded by the RouteServiceProvider within a group which
-| contains the "web" middleware group. Now create something great!
-|
-*/
-
 Route::group(['middleware' => 'auth'], function () {
     //Profit Loss Report
     Route::get('/profit-loss-report', 'ReportsController@profitLossReport')
@@ -24,10 +13,16 @@ Route::group(['middleware' => 'auth'], function () {
     //Purchases Report
     Route::get('/purchases-report', 'ReportsController@purchasesReport')
         ->name('purchases-report.index');
-    //Sales Return Report
+    //Stock Report
+    Route::get('/stock-report', 'ReportsController@stockReport')
+        ->name('stock-report.index');
+    //Product Request Report
+    Route::get('/product-request-report', 'ReportsController@productRequestReport')
+        ->name('product-request-report.index');
+    //Sales Return Report (dinonaktifkan: di luar scope)
     Route::get('/sales-return-report', 'ReportsController@salesReturnReport')
         ->name('sales-return-report.index');
-    //Purchases Return Report
+    //Purchases Return Report (dinonaktifkan: di luar scope)
     Route::get('/purchases-return-report', 'ReportsController@purchasesReturnReport')
         ->name('purchases-return-report.index');
 });

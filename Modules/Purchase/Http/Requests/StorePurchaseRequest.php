@@ -17,7 +17,7 @@ class StorePurchaseRequest extends FormRequest
             'shipping_amount' => ['required', 'numeric', 'min:0'],
             'total_amount' => ['required', 'numeric', 'min:0'],
             'paid_amount' => ['required', 'numeric', 'min:0', 'lte:total_amount'],
-            'status' => ['required', 'in:Pending,Completed'],
+            'status' => ['required', 'in:Pending'],
             'payment_method' => ['required', 'string', 'max:255'],
             'note' => ['nullable', 'string', 'max:1000'],
         ];

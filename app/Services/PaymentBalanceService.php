@@ -9,6 +9,8 @@ class PaymentBalanceService
 {
     public function create(Model $transaction, string $relation, array $data): void
     {
+        $this->assertOpen($transaction);
+
         $amount = (float) $data['amount'];
         $due = (float) $transaction->due_amount;
 
@@ -29,6 +31,8 @@ class PaymentBalanceService
         Model $payment,
         array $data
     ): void {
+        $this->assertOpen($transaction);
+
         $amount = (float) $data['amount'];
         $maximum = (float) $transaction->due_amount + (float) $payment->amount;
 
@@ -48,9 +52,20 @@ class PaymentBalanceService
         string $relation,
         Model $payment
     ): void {
+        $this->assertOpen($transaction);
+
         $payment->delete();
 
         $this->sync($transaction, $relation);
+    }
+
+    private function assertOpen(Model $transaction): void
+    {
+        if (($transaction->status ?? null) === 'Cancelled') {
+            throw ValidationException::withMessages([
+                'transaction' => 'Transaksi yang sudah dibatalkan (Void) tidak dapat diubah pembayarannya.',
+            ]);
+        }
     }
 
     private function sync(Model $transaction, string $relation): void
