@@ -7,15 +7,18 @@ use Illuminate\Support\Facades\Gate;
 
 class StoreSaleRequest extends FormRequest
 {
-    public function rules()
+    public function rules(): array
     {
         return [
+            'date' => ['required', 'date'],
             'customer_id' => ['required', 'integer', 'exists:customers,id'],
-            'reference' => ['required', 'string', 'max:255'],
-            'tax_percentage' => ['required', 'integer', 'min:0', 'max:100'],
-            'discount_percentage' => ['required', 'integer', 'min:0', 'max:100'],
+            'reference' => ['nullable', 'string', 'max:255'],
+            'tax_percentage' => ['required', 'numeric', 'min:0', 'max:100'],
+            'discount_percentage' => ['required', 'numeric', 'min:0', 'max:100'],
             'shipping_amount' => ['required', 'numeric', 'min:0'],
+            // Diterima untuk kompatibilitas form, tetapi total dihitung ulang di server.
             'total_amount' => ['required', 'numeric', 'min:0'],
+            // Untuk metode Cash, nilai ini adalah uang yang diterima, termasuk kelebihan untuk kembalian.
             'paid_amount' => ['required', 'numeric', 'min:0'],
             'status' => ['required', 'in:Pending,Shipped,Completed'],
             'payment_method' => ['required', 'string', 'max:100'],
@@ -23,7 +26,7 @@ class StoreSaleRequest extends FormRequest
         ];
     }
 
-    public function authorize()
+    public function authorize(): bool
     {
         return Gate::allows('create_sales');
     }

@@ -3,27 +3,44 @@
 namespace Modules\Setting\Database\Seeders;
 
 use Illuminate\Database\Seeder;
-use Illuminate\Database\Eloquent\Model;
+use Modules\Currency\Entities\Currency;
 use Modules\Setting\Entities\Setting;
 
 class SettingDatabaseSeeder extends Seeder
 {
-    /**
-     * Run the database seeds.
-     *
-     * @return void
-     */
-    public function run()
+    public function run(): void
     {
+        $currency = Currency::firstOrCreate(
+            ['code' => 'IDR'],
+            [
+                'currency_name' => 'Indonesian Rupiah',
+                'symbol' => 'Rp',
+                'thousand_separator' => '.',
+                'decimal_separator' => ',',
+                'exchange_rate' => 1,
+            ]
+        );
+
+        $setting = Setting::query()->first();
+
+        if ($setting) {
+            $setting->update([
+                'default_currency_id' => $currency->id,
+                'default_currency_position' => 'prefix',
+            ]);
+
+            return;
+        }
+
         Setting::create([
-            'company_name' => 'Triangle POS',
-            'company_email' => 'company@test.com',
-            'company_phone' => '012345678901',
-            'notification_email' => 'notification@test.com',
-            'default_currency_id' => 1,
+            'company_name' => 'Toko Utara',
+            'company_email' => 'company@tokoutara.test',
+            'company_phone' => '',
+            'notification_email' => 'notification@tokoutara.test',
+            'default_currency_id' => $currency->id,
             'default_currency_position' => 'prefix',
-            'footer_text' => 'Triangle Pos © 2021 || Developed by <strong><a target="_blank" href="https://fahimanzam.me">Fahim Anzam</a></strong>',
-            'company_address' => 'Tangail, Bangladesh'
+            'footer_text' => 'Toko Utara',
+            'company_address' => '',
         ]);
     }
 }
